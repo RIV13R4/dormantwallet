@@ -13,10 +13,11 @@ const tx = (id: string, time: number, ins: [string, number][], outs: [string | u
 
 describe("Bitcoin adapter", () => {
   it("collects inputs and outputs once and counts outputs without address", async () => {
+    const big = new FakeClient("ex", () => [{ id: "h", height: 7, timestamp: T, tx_count: 4000 }]);
     const bci = new FakeClient("bci", () => ({ blocks: [{ hash: "orphan", main_chain: false, tx: [] }, { hash: "h", main_chain: true, time: T, tx: [
       { hash: "a", inputs: [{ prev_out: null }], out: [{ addr: "X", value: 1 }, { value: 0 }] },
       { hash: "b", inputs: [{ prev_out: { addr: "X", value: 1 } }], out: [{ addr: "Y", value: 1 }] }] }] }));
-    const [b] = await new BitcoinAdapter(bci, []).blocks([7]);
+    const [b] = await new BitcoinAdapter(bci, [[big, "http://x"]]).blocks([7]);
     expect(b).toMatchObject({ height: 7, hash: "h", txCount: 2, unaddressed: 1, participants: [{ address: "X", tx: "a" }, { address: "Y", tx: "b" }] });
   });
   it("reads blocks from an explorer when the main source is down", async () => {

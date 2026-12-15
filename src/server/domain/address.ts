@@ -19,6 +19,19 @@ export function base58check(text: string): Buffer | null {
   return sha(sha(body)).subarray(0, 4).equals(raw.subarray(-4)) ? body : null;
 }
 
+/** Address of a pay-to-public-key script: push of a 33 or 65 byte key, then OP_CHECKSIG. */
+export function p2pkAddress(script: string): string | undefined {
+  const m = /^(?:21([0-9a-f]{66})|41([0-9a-f]{130}))ac$/i.exec(script);
+  if (!m) return undefined;
+  const body = Buffer.concat([Buffer.from([0]), createHash("ripemd160").update(sha(Buffer.from(m[1] ?? m[2], "hex"))).digest()]);
+  const raw = Buffer.concat([body, sha(sha(body)).subarray(0, 4)]);
+  let n = BigInt(`0x${raw.toString("hex")}`);
+  let text = "";
+  for (; n > 0n; n /= 58n) text = B58[Number(n % 58n)] + text;
+  for (const b of raw) { if (b) break; text = `1${text}`; }
+  return text;
+}
+
 const B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 export function isSegwit(text: string, hrp: string): boolean {
   const a = text.toLowerCase();

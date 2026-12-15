@@ -1,5 +1,5 @@
 import { ProviderRejected, type HttpClient } from "../providers/client";
-import { normalizeBitcoin } from "../domain/address";
+import { normalizeBitcoin, p2pkAddress } from "../domain/address";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
 
 type BciTx = {
@@ -8,10 +8,12 @@ type BciTx = {
   out: { addr?: string; value: number }[];
 };
 type BciBlock = { hash: string; height: number; time: number; main_chain: boolean; tx: BciTx[] };
+type Head = { id: string; height: number; timestamp: number; tx_count: number };
+type Output = { scriptpubkey_address?: string; scriptpubkey_type?: string; scriptpubkey?: string; value: number };
 type EsploraTx = {
   txid: string; status: { confirmed: boolean; block_height?: number; block_time?: number };
-  vin: { prevout: { scriptpubkey_address?: string; value: number } | null }[];
-  vout: { scriptpubkey_address?: string; value: number }[];
+  vin: { prevout: Output | null }[];
+  vout: Output[];
 };
 
 const BCI = "https://blockchain.info";
@@ -47,7 +49,12 @@ export class BitcoinAdapter implements ChainAdapter {
 
   async blocks(heights: number[]) {
     const out: ScannedBlock[] = [];
-    for (const h of heights) out.push((await this.bci.available()) ? await this.bciBlock(h) : await this.esploraBlock(h));
+    for (const h of heights) {
+      // Small blocks cost the explorers a few requests; big ones come in one piece from Blockchain.com, which throttles.
+      const head = await this.esploraHead(h).catch(() => null);
+      const limit = (await this.bci.available()) ? 100 : 1000;
+      out.push(head && head.tx_count <= limit ? await this.esploraBlock(head) : await this.bciBlock(h));
+    }
     return out;
   }
 
@@ -60,15 +67,18 @@ export class BitcoinAdapter implements ChainAdapter {
     })));
   }
 
-  private async esploraBlock(height: number): Promise<ScannedBlock> {
-    const list = await this.esplora<{ id: string; height: number; timestamp: number; tx_count: number }[]>(`/blocks/${height}`);
-    const b = list.find((x) => x.height === height);
+  private async esploraHead(height: number): Promise<Head> {
+    const b = (await this.esplora<Head[]>(`/blocks/${height}`)).find((x) => x.height === height);
     if (!b) throw new Error(`Block ${height} not found`);
+    return b;
+  }
+
+  private async esploraBlock(b: Head): Promise<ScannedBlock> {
     const txs: EsploraTx[] = [];
     for (let i = 0; i < b.tx_count; i += PAGE) txs.push(...(await this.esplora<EsploraTx[]>(`/block/${b.id}/txs/${i}`)));
-    if (txs.length !== b.tx_count) throw new Error(`Block ${height}: ${txs.length} of ${b.tx_count} transactions received`);
-    return collect(height, b.id, b.timestamp, "esplora", txs.map((t) => ({
-      id: t.txid, ins: t.vin.map((i) => i.prevout?.scriptpubkey_address), outs: t.vout.map((o) => o.scriptpubkey_address),
+    if (txs.length !== b.tx_count) throw new Error(`Block ${b.height}: ${txs.length} of ${b.tx_count} transactions received`);
+    return collect(b.height, b.id, b.timestamp, "esplora", txs.map((t) => ({
+      id: t.txid, ins: t.vin.map((i) => ownerOf(i.prevout)), outs: t.vout.map(ownerOf),
     })));
   }
 
@@ -133,6 +143,9 @@ export class BitcoinAdapter implements ChainAdapter {
     };
   }
 }
+
+/** Early miner rewards pay to a bare public key. Its address is the usual hash of that key. */
+const ownerOf = (o: Output | null) => o?.scriptpubkey_address ?? (o?.scriptpubkey_type === "p2pk" && o.scriptpubkey ? p2pkAddress(o.scriptpubkey) : undefined);
 
 function esploraMove(t: EsploraTx, address: string): Movement {
   const spent = t.vin.flatMap((i) => (i.prevout?.scriptpubkey_address === address ? [i.prevout] : []));

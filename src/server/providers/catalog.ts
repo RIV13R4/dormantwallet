@@ -1,10 +1,10 @@
 /** Provider records created by the seed. Intervals are deliberately gentle: these are free public services. */
 export const PROVIDERS: { key: string; name: string; purpose: string; minIntervalMs: number; dailyQuota: number | null; limitations: string }[] = [
-  { key: "blockchain-info", name: "Blockchain.com Explorer", purpose: "Bitcoin blocks and batch balances", minIntervalMs: 1500, dailyQuota: 40_000,
+  { key: "blockchain-info", name: "Blockchain.com Explorer", purpose: "Bitcoin batch balances and large blocks", minIntervalMs: 2500, dailyQuota: 40_000,
     limitations: "Full history since 2009. No key. Asks for low request rates and may pause us. Early pay-to-public-key coins are merged into the matching 1... address, unlike other explorers." },
-  { key: "mempool-space", name: "mempool.space", purpose: "Bitcoin address history, backup for blocks", minIntervalMs: 900, dailyQuota: 60_000,
+  { key: "mempool-space", name: "mempool.space", purpose: "Bitcoin address history and small blocks", minIntervalMs: 900, dailyQuota: 60_000,
     limitations: "Full history. Undisclosed rate limits. Does not list pay-to-public-key outputs under an address." },
-  { key: "blockstream", name: "Blockstream Explorer", purpose: "Bitcoin address history (second source)", minIntervalMs: 1200, dailyQuota: 20_000,
+  { key: "blockstream", name: "Blockstream Explorer", purpose: "Bitcoin address history and small blocks (second source)", minIntervalMs: 1200, dailyQuota: 20_000,
     limitations: "Full history. Undisclosed rate limits. Does not list pay-to-public-key outputs under an address." },
   { key: "eth-own", name: "Your own Ethereum node", purpose: "Used when ETH_RPC_URL is set", minIntervalMs: 100, dailyQuota: null,
     limitations: "Not used unless ETH_RPC_URL is set. Set ETH_RPC_IS_ARCHIVE=1 if it serves past state." },

@@ -1,4 +1,5 @@
 import type { HttpClient } from "../providers/client";
+import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
 import { ETH_TOKENS } from "../domain/tokens";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
@@ -52,7 +53,10 @@ export class EthereumAdapter implements ChainAdapter {
           if (!x || x.error || x.result === undefined || x.result === null) throw new Error(`${c.method}: ${x?.error?.message ?? "no result"}`);
           return x.result;
         });
-      } catch (e) { last = e; }
+      } catch (e) {
+        last = e;
+        log.debug({ provider: client.key, method: calls[0].method, error: String(e).slice(0, 200) }, "trying the next node");
+      }
     }
     throw last;
   }

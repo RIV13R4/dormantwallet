@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeBitcoin, normalizeEvm } from "@/server/domain/address";
+import { normalizeBitcoin, normalizeEvm, p2pkAddress } from "@/server/domain/address";
 import { assess, classify, rateConfidence, YEAR_MS } from "@/server/domain/dormancy";
 import { countHeights, passPlan } from "@/server/domain/passes";
 import { formatUnits, parseDecimal, valueOf } from "@/server/domain/units";
@@ -80,6 +80,10 @@ describe("addresses", () => {
   });
   it("rejects typos and other networks", () => {
     for (const a of ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5", "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn", "", "0".repeat(5000)]) expect(normalizeBitcoin(a)).toBeNull();
+  });
+  it("derives the address of the genesis block public key", () => {
+    expect(p2pkAddress("4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac")).toBe("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa");
+    expect(p2pkAddress("76a9")).toBeUndefined();
   });
   it("lowercases Ethereum addresses", () => {
     expect(normalizeEvm("0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe")).toBe("0xde0b295669a9fd93d5f28d9ec85e40f4cb697bae");
