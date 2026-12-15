@@ -2,7 +2,7 @@ import { z } from "zod";
 import { NORMALIZERS } from "@/server/adapters/registry";
 import { ApiError, audit, route } from "@/server/api";
 import { db } from "@/server/db";
-import { queue } from "@/server/queues";
+import { verifyWallet } from "@/server/queues";
 import { listWallets, walletQuery } from "@/server/services/wallets";
 
 export const GET = route(({ req }) => listWallets(walletQuery.parse(Object.fromEntries(req.nextUrl.searchParams))));
@@ -19,7 +19,7 @@ export const POST = route(async ({ req, user, ip }) => {
   const known = await db.wallet.findUnique({ where: { networkId_address: key } });
   // The sighting date is provisional until the history is read: "today" is the only thing we know.
   const w = known ?? (await db.wallet.create({ data: { ...key, seenFirstAt: now, seenLastAt: new Date(0) } }));
-  await queue("analysis").add("verify", { walletId: w.id.toString() }, { priority: 1 });
+  await verifyWallet(w.id);
   await audit(user.id, "wallet.lookup", { network: b.network, address }, ip);
   return { id: w.id, known: !!known };
 });

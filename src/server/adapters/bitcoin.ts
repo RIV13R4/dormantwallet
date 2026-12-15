@@ -1,4 +1,4 @@
-import { ProviderRejected, type HttpClient } from "../providers/client";
+import { ProviderRejected, ProviderUnavailable, type HttpClient } from "../providers/client";
 import { normalizeBitcoin, p2pkAddress } from "../domain/address";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
 
@@ -42,7 +42,7 @@ export class BitcoinAdapter implements ChainAdapter {
       if (!(await client.available())) continue;
       try { return await client.get<T>(base + path); } catch (e) { last = e; }
     }
-    throw last ?? new Error("No Bitcoin explorer is available");
+    throw last ?? new ProviderUnavailable("No Bitcoin explorer is available right now");
   }
 
   async tip() { return this.esplora<number>("/blocks/tip/height"); }

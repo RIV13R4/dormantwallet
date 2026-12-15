@@ -24,10 +24,11 @@ async function handle(name: WorkerName, job: Job<JobData>) {
   const state = `dw:worker:${name}${job.data.network ? `:${job.data.network}` : ""}`;
   try {
     const result = await run(name, job.data);
-    if (result !== "busy") await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
+    if (result !== "busy" && !job.data.walletId) await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
     return result;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (e instanceof ProviderUnavailable && job.data.walletId) throw e; // asked for by a person: the queue retries it
     if (e instanceof ProviderUnavailable) {
       // Expected with free sources. The checkpoint is safe and the next run continues.
       const result = { waiting: error.slice(0, 300) };

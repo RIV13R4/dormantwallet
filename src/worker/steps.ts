@@ -15,6 +15,8 @@ import { budget } from "./context";
 
 type Result = Record<string, number | string>;
 const MAX_PENDING_BALANCES = 50_000;
+/** Sources are shared: finding more addresses is pointless while this many wait for analysis. */
+const MAX_PENDING_HISTORIES = 3_000;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
 
 async function refreshTip(net: BlockchainNetwork, adapter: ChainAdapter) {
@@ -63,7 +65,11 @@ export async function indexerStep(net: BlockchainNetwork, adapter = adapterFor(n
   if (Number(total) >= settings.maxWallets) return { skipped: "wallet limit reached" };
   if (Number(pending) >= MAX_PENDING_BALANCES) return { skipped: "waiting for balances", pending: Number(pending) };
 
+  const [{ histories }] = await db.$queryRaw<{ histories: number }[]>`
+    SELECT count(*)::int AS histories FROM "Wallet" WHERE "networkId" = ${net.id} AND "historyCheckedAt" IS NULL AND "kind" <> 'CONTRACT' AND "historyAttempts" < 5 AND "valueEur" >= ${settings.minBalanceEur}`;
   const running = await db.scanJob.findFirst({ where: { networkId: net.id, type: "HISTORICAL", status: "RUNNING" }, orderBy: [{ automatic: "asc" }, { id: "asc" }], include: { checkpoint: true } });
+  // Scans started by a person are never held back.
+  if (histories >= MAX_PENDING_HISTORIES && (!running || running.automatic)) return { skipped: "waiting for the analysis queue", pending: histories };
   const job = running ?? (settings.autopilot ? await nextPass(net, adapter) : null);
   if (!job) return { skipped: "no scan to run" };
 

@@ -55,7 +55,7 @@ Run all workers in one process, as the service does: the request pace is kept pe
 | A source is "Paused" | Nothing. It comes back after 30 seconds to 15 minutes |
 | "Workers stopped" | `sudo systemctl restart dormantwallet-worker`, then its log |
 | A scan is "Failed" | 25 errors on the way. Hover the error count to see the last one, then Resume |
-| "Waiting for balances" | Normal: the indexer waits when 50,000 addresses have no balance yet |
+| "Waiting for balances" or "for the analysis queue" | Normal: automatic scans wait while 50,000 addresses lack a balance or 3,000 wallets lack their history |
 | "unexpected origin" | Open the app at the exact address in `APP_ORIGIN` |
 
 ## Limits that will not be lifted

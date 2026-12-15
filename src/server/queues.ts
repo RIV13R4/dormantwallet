@@ -11,6 +11,9 @@ export const WORKERS = {
 } as const;
 export type WorkerName = keyof typeof WORKERS;
 export const WORKER_NAMES = Object.keys(WORKERS) as WorkerName[];
+/** Checks requested from the interface. They survive a source that is resting. */
+export const verifyWallet = (id: bigint) =>
+  queue("analysis").add("verify", { walletId: id.toString() }, { priority: 1, attempts: 10, backoff: { type: "fixed", delay: 20_000 } });
 export type JobData = { network?: string; walletId?: string };
 
 const g = globalThis as unknown as { dwQueues?: Map<WorkerName, Queue<JobData>> };
