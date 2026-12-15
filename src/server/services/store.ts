@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../db";
 import { networkInfo } from "../../networks";
+import { parseDecimal } from "../domain/units";
 import type { ScannedBlock } from "../adapters/types";
 
 type Net = { id: number; key: string };
@@ -61,6 +62,13 @@ export async function storeBlocks(net: Net, blocks: ScannedBlock[], opt: Options
 export const dec = (v: bigint | string) => new Prisma.Decimal(v.toString());
 /** Exact integer out of a NUMERIC column. Never goes through a JavaScript number. */
 export const big = (d: Prisma.Decimal) => BigInt(d.toFixed(0));
+
+/** Base units worth `eur` at `price`, with integers. Rounded up for a minimum and down for a maximum. */
+export function unitsWorth(eur: number, decimals: number, price: string, round: "up" | "down"): bigint {
+  const p = parseDecimal(price, 10);
+  const n = parseDecimal(String(eur), 10) * 10n ** BigInt(decimals);
+  return round === "up" ? (n + p - 1n) / p : n / p;
+}
 
 export async function latestPrice(networkId: number) {
   const p = await db.tokenPrice.findFirst({ where: { networkId }, orderBy: { at: "desc" } });

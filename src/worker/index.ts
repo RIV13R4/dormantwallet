@@ -1,17 +1,19 @@
 import { Worker, type Job } from "bullmq";
 import { db } from "../server/db";
 import { env } from "../server/env";
-import { log } from "../server/log";
+import { captureWarnings, log } from "../server/log";
 import { flushProviders, ProviderUnavailable } from "../server/providers/client";
 import { queue, WORKER_NAMES, WORKERS, type JobData, type WorkerName } from "../server/queues";
 import { redis } from "../server/redis";
-import { exclusive, stop } from "./context";
+import { getSettings, type Settings } from "../server/settings";
+import { exclusive, processState, stop } from "./context";
 import { exposureStep, vulnerabilityStep } from "./intelligence";
 import { reactivationStep } from "./reactivation";
 import * as steps from "./steps";
 
 const PER_NETWORK = { discovery: steps.discoveryStep, indexer: steps.indexerStep, balance: steps.balanceStep, analysis: steps.analysisStep, reactivation: reactivationStep };
-const GLOBAL = { price: () => steps.priceStep(), dormancy: () => steps.dormancyStep(), vulnerability: vulnerabilityStep, exposure: exposureStep };
+const GLOBAL = { price: () => steps.priceStep(), dormancy: () => steps.dormancyStep(), vulnerability: vulnerabilityStep, exposure: exposureStep, maintenance: () => steps.maintenanceStep() };
+const LOG_LINES = 500;
 
 async function run(name: WorkerName, data: JobData) {
   if (name in GLOBAL) return exclusive(name, GLOBAL[name as keyof typeof GLOBAL]);
@@ -50,18 +52,41 @@ async function main() {
   const names = wanted.length ? (wanted as WorkerName[]) : WORKER_NAMES;
   const networks = await db.blockchainNetwork.findMany({ where: { implemented: true } });
 
-  const workers: Worker<JobData>[] = [];
+  captureWarnings((line) => {
+    // While Redis is away the commands would pile up in memory. The service log still has every line.
+    if (redis().status === "ready") void redis().multi().lpush("dw:logs", JSON.stringify(line)).ltrim("dw:logs", 0, LOG_LINES - 1).exec().catch(() => {});
+  });
+
+  let settings = await getSettings();
+  const everyMs = (name: WorkerName, s: Settings) => (s.every[name] ? s.every[name] * 1000 : WORKERS[name].everyMs);
+  const slots = (name: WorkerName, targets: number, s: Settings) => s.concurrency[name] ?? targets + 1;
+  const running = new Map<WorkerName, { worker: Worker<JobData>; targets: (string | undefined)[] }>();
+  const schedule = async (name: WorkerName, targets: (string | undefined)[], every: number) => {
+    for (const network of targets) await queue(name).upsertJobScheduler(`${name}:${network ?? "all"}`, { every }, { name, data: network ? { network } : {} });
+  };
   for (const name of names) {
     const spec = WORKERS[name];
     const targets = spec.perNetwork ? networks.map((n) => n.key) : [undefined];
-    for (const network of targets) {
-      await queue(name).upsertJobScheduler(`${name}:${network ?? "all"}`, { every: spec.everyMs }, { name, data: network ? { network } : {} });
-    }
+    await schedule(name, targets, everyMs(name, settings));
     // One slot per network, plus one so that a request from the interface never waits.
-    workers.push(new Worker<JobData>(name, (job) => handle(name, job), { connection: redis().duplicate(), prefix: "dw", concurrency: targets.length + 1, lockDuration: 120_000 }));
+    running.set(name, { targets, worker: new Worker<JobData>(name, (job) => handle(name, job), { connection: redis().duplicate(), prefix: "dw", concurrency: slots(name, targets.length, settings), lockDuration: 120_000 }) });
   }
-  const beat = setInterval(() => void redis().set("dw:heartbeat", Date.now(), "EX", 60), 15_000);
-  await redis().set("dw:heartbeat", Date.now(), "EX", 60);
+  const alive = () => redis().multi().set("dw:heartbeat", Date.now(), "EX", 60).set("dw:process", JSON.stringify(processState()), "EX", 60).exec();
+  const beat = setInterval(() => void alive(), 15_000);
+  await alive();
+  // Pace and slots changed in Settings apply without a restart. Only what changed is touched: setting a schedule again restarts its clock.
+  const follow = setInterval(() => void (async () => {
+    const next = await getSettings();
+    for (const [name, { worker, targets }] of running) {
+      if (everyMs(name, next) !== everyMs(name, settings)) {
+        await schedule(name, targets, everyMs(name, next));
+        log.info({ worker: name, everyMs: everyMs(name, next) }, "new frequency");
+      }
+      const n = slots(name, targets.length, next);
+      if (worker.concurrency !== n) worker.concurrency = n;
+    }
+    settings = next;
+  })().catch((e) => log.warn({ error: e instanceof Error ? e.message : String(e) }, "settings could not be applied")), 30_000);
   const flush = setInterval(() => void flushProviders(), 20_000);
   log.info({ workers: names }, "workers started");
 
@@ -71,7 +96,8 @@ async function main() {
     log.info({ signal }, "finishing current work");
     clearInterval(beat);
     clearInterval(flush);
-    await Promise.all(workers.map((w) => w.close()));
+    clearInterval(follow);
+    await Promise.all([...running.values()].map((r) => r.worker.close()));
     await flushProviders();
     await db.$disconnect();
     log.info("stopped");

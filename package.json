@@ -1,12 +1,12 @@
 {
   "name": "dormantwallet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "DORMANTWALLET - private multi-chain blockchain intelligence platform",
   "scripts": {
     "dev": "next dev -p 3050",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && tsx scripts/build-recovery.ts && next build",
     "start": "next start -H 127.0.0.1 -p 3050",
     "worker": "tsx src/worker/index.ts",
     "typecheck": "tsc --noEmit",

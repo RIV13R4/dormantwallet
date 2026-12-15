@@ -6,6 +6,7 @@ import { CLASSES, listWallets, walletQuery } from "@/server/services/wallets";
 import { getSettings } from "@/server/settings";
 
 const BUILT = NETWORKS.filter((n) => n.implemented);
+const UTXO = new Intl.ListFormat("en-GB").format(BUILT.filter((n) => n.model === "UTXO").map((n) => n.name));
 const TOKENS = [...new Set(BUILT.flatMap((n) => n.tokens.map((t) => t.symbol)))];
 export type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -34,17 +35,19 @@ export async function WalletBrowser({ path, search, fixed = {} }: { path: string
           <Field k="minYears" label="Inactive for (years)" />
           <Field k="minEur" label="Minimum (€)" /><Field k="maxEur" label="Maximum (€)" hint="No limit" />
         </div>
-        <details className="mt-3" open={["status", "minTx", "maxTx", "minScore", "incomingBefore", "outgoingBefore", "firstBefore", "confidence", "token", "neverSpent", "special"].some((k) => val(k) !== "" && val(k) !== "assessed")}>
+        <details className="mt-3" open={["status", "minTx", "maxTx", "minScore", "minReceivedEur", "maxReceivedEur", "incomingBefore", "outgoingBefore", "firstBefore", "confidence", "token", "neverSpent", "special"].some((k) => val(k) !== "" && val(k) !== "assessed")}>
           <summary className="text-sm text-soft hover:text-ink">More filters</summary>
           <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
             <Select k="status" label="Show" options={[["assessed", "Analysed wallets"], ["funded", "Any with a balance"], ["all", "Every address"]]} />
             <Field k="minTx" label="Minimum transactions" /><Field k="maxTx" label="Maximum transactions" /><Field k="minScore" label="Minimum score" />
             <Select k="confidence" label="Confidence" options={[["", "Any"], ["HIGH", "High"], ["MEDIUM,HIGH", "Medium or high"]]} />
             <Select k="token" label="Holds token" options={[["", "Any"], ...TOKENS.map((t): [string, string] => [t, t])]} />
-            <Field k="firstBefore" label="First used before" type="date" /><Field k="incomingBefore" label="Last receipt before" type="date" /><Field k="outgoingBefore" label="Last spend before" type="date" />
+            <Field k="firstBefore" label="First used before" type="date" /><Field k="incomingBefore" label="Last received before" type="date" /><Field k="outgoingBefore" label="Last spend before" type="date" />
+            <Field k="minReceivedEur" label="Minimum total received (€, value at today's price)" /><Field k="maxReceivedEur" label="Maximum total received (€, value at today's price)" hint="No limit" />
             <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" name="neverSpent" value="1" defaultChecked={f.neverSpent} className="size-4 accent-[#b5f22b]" />Never spent</label>
             <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" name="special" value="1" defaultChecked={f.special} className="size-4 accent-[#b5f22b]" />Include burn addresses</label>
           </div>
+          <p className="mt-3 text-xs text-mute">Total received: everything the address ever received, valued at today&apos;s price and not at the price of each day. Only {UTXO} have this figure, so using it leaves the account networks out. Last spend before: wallets that never spent have no such date and are left out.</p>
         </details>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button className="btn btn-main">Apply filters</button><Link href={path} className="btn">Reset</Link>

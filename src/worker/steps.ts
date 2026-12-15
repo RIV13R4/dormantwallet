@@ -11,7 +11,7 @@ import { ProviderClient, ProviderUnavailable } from "../server/providers/client"
 import { latestPrice, storeBlocks } from "../server/services/store";
 import { analyseWallet, saveBalances } from "../server/services/verify";
 import { getSettings } from "../server/settings";
-import { budget } from "./context";
+import { budget, stop } from "./context";
 
 type Result = Record<string, number | string>;
 const MAX_PENDING_BALANCES = 50_000;
@@ -59,12 +59,18 @@ async function nextPass(net: BlockchainNetwork, adapter: ChainAdapter) {
   });
 }
 
+let counted = { at: 0, total: 0 };
+/** Counting millions of rows every few seconds for each network is expensive, and this limit does not need to be exact. */
+async function walletTotal() {
+  if (Date.now() - counted.at > 60_000) counted = { at: Date.now(), total: await db.wallet.count() };
+  return counted.total;
+}
+
 export async function indexerStep(net: BlockchainNetwork, adapter = adapterFor(net.key)): Promise<Result> {
   const settings = await getSettings();
-  const [{ total, pending }] = await db.$queryRaw<{ total: bigint; pending: bigint }[]>`
-    SELECT (SELECT count(*) FROM "Wallet") AS total, (SELECT count(*) FROM "Wallet" WHERE "networkId" = ${net.id} AND "balanceCheckedAt" IS NULL) AS pending`;
-  if (Number(total) >= settings.maxWallets) return { skipped: "wallet limit reached" };
-  if (Number(pending) >= MAX_PENDING_BALANCES) return { skipped: "waiting for balances", pending: Number(pending) };
+  if ((await walletTotal()) >= settings.maxWallets) return { skipped: "wallet limit reached" };
+  const [{ pending }] = await db.$queryRaw<{ pending: number }[]>`SELECT count(*)::int AS pending FROM "Wallet" WHERE "networkId" = ${net.id} AND "balanceCheckedAt" IS NULL`;
+  if (pending >= MAX_PENDING_BALANCES) return { skipped: "waiting for balances", pending };
 
   const [{ histories }] = await db.$queryRaw<{ histories: number }[]>`
     SELECT count(*)::int AS histories FROM "Wallet" WHERE "networkId" = ${net.id} AND "historyCheckedAt" IS NULL AND "kind" <> 'CONTRACT' AND "historyAttempts" < 5 AND "valueEur" >= ${settings.minBalanceEur}`;
@@ -227,4 +233,32 @@ export async function priceStep(): Promise<Result> {
     await db.token.upsert({ where: { networkId_contract: key }, create: { ...key, ...data }, update: data });
   }
   return { networks: nets.length, revalued };
+}
+
+const DELETE_BATCH = 5000;
+/** Before this moment records are deleted, or null when they are kept for ever. */
+export const cutoff = (days: number, now: Date) => (days > 0 ? new Date(now.getTime() - days * 86_400_000) : null);
+
+/** Daily cleaning. Blocks and wallets are the product itself and are never deleted here, whatever the settings say. */
+export async function maintenanceStep(now = new Date()): Promise<Result> {
+  const { retention } = await getSettings();
+  const go = budget();
+  // In small groups, so that no table stays locked. What does not fit in this run waits for the next one.
+  const clear = async (days: number, remove: (before: Date) => Promise<number>) => {
+    const before = cutoff(days, now);
+    let total = 0;
+    for (let n = DELETE_BATCH; before && n === DELETE_BATCH && go(); total += n) n = await remove(before);
+    return total;
+  };
+  const sessions = (await db.session.deleteMany({ where: { expiresAt: { lt: now } } })).count;
+  const alerts = await clear(retention.alerts, (d) => db.$executeRaw`DELETE FROM "Alert" WHERE "id" IN (SELECT "id" FROM "Alert" WHERE "readAt" IS NOT NULL AND "readAt" < ${d} LIMIT ${DELETE_BATCH})`);
+  // The last score of each wallet always stays: the alert rules and its profile use it.
+  const scores = await clear(retention.scores, (d) => db.$executeRaw`DELETE FROM "WalletDormancyScore" WHERE "id" IN (SELECT s."id" FROM "WalletDormancyScore" s WHERE s."at" < ${d}
+    AND EXISTS (SELECT 1 FROM "WalletDormancyScore" n WHERE n."walletId" = s."walletId" AND (n."at", n."id") > (s."at", s."id")) LIMIT ${DELETE_BATCH})`);
+  const audits = await clear(retention.audit, (d) => db.$executeRaw`DELETE FROM "AuditLog" WHERE "id" IN (SELECT "id" FROM "AuditLog" WHERE "at" < ${d} LIMIT ${DELETE_BATCH})`);
+  const before = cutoff(retention.usage, now);
+  const usage = before ? (await db.providerUsage.deleteMany({ where: { day: { lt: before } } })).count : 0;
+  const done = { alerts, scores, audits, usage, sessions };
+  if (alerts + scores + audits + usage) await db.auditLog.create({ data: { action: "maintenance.clean", detail: done } });
+  return stop.requested ? { ...done, stopped: "the service is closing" } : done;
 }

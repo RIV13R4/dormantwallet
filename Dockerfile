@@ -5,5 +5,5 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npx prisma generate && npx next build
+RUN npx prisma generate && npx tsx scripts/build-recovery.ts && npx next build
 USER node

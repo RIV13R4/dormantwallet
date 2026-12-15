@@ -1,3 +1,9 @@
-import { route } from "@/server/api";
-import { db } from "@/server/db";
-export const GET = route(async () => ({ module: "planned", phase: 5, items: await db.vulnerability.findMany({ take: 100, orderBy: { publishedAt: "desc" } }) }));
+import { audit, route } from "@/server/api";
+import { addVulnerability, listVulnerabilities, vulnerabilityQuery, vulnerabilitySchema } from "@/server/intelligence/records";
+
+export const GET = route(({ req }) => listVulnerabilities(vulnerabilityQuery.parse(Object.fromEntries(req.nextUrl.searchParams))));
+export const POST = route(async ({ req, user, ip }) => {
+  const v = await addVulnerability(vulnerabilitySchema.parse(await req.json()));
+  await audit(user.id, "vulnerability.create", { id: v.id, identifier: v.identifier, evidenceUrl: v.evidenceUrl }, ip);
+  return { id: v.id };
+}, { access: "ADMIN" });

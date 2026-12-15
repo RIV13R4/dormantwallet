@@ -18,6 +18,8 @@ export type HistoryReading = {
   neverSpent: boolean | null;
   /** The dates above take the whole life of the address into account, not a part of it. */
   complete: boolean;
+  /** Something newer than the dates above may exist. The last activity is unknown then, and no older sighting may stand in for it. */
+  maybeNewer?: boolean;
   /** The history agrees exactly with the current balance. */
   reconciled: boolean;
   notes: string[];

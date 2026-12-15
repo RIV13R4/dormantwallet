@@ -6,6 +6,7 @@ import { litecoin } from "./litecoin";
 import { polygon } from "./polygon";
 import { solana } from "./solana";
 import { tron } from "./tron";
+import { INTELLIGENCE_PROVIDERS } from "../server/intelligence/sources";
 import type { NetworkInfo, SourceInfo } from "./types";
 
 export const NETWORKS: NetworkInfo[] = [bitcoin, ethereum, litecoin, dogecoin, solana, bnb, polygon, tron];
@@ -16,4 +17,4 @@ const GENERAL: SourceInfo[] = [
     limitations: "Current prices only. Public tier." },
 ];
 /** Intervals are deliberately gentle: these are free public services. */
-export const SOURCES: SourceInfo[] = [...NETWORKS.flatMap((n) => n.sources), ...GENERAL];
+export const SOURCES: SourceInfo[] = [...NETWORKS.flatMap((n) => n.sources), ...GENERAL, ...INTELLIGENCE_PROVIDERS];

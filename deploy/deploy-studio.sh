@@ -11,6 +11,7 @@ npm ci --no-audit --no-fund --loglevel=error
 set -a; . ~/dormantwallet-data/app.env; set +a
 npx prisma generate >/dev/null
 units="dormantwallet-worker dormantwallet-app dormantwallet-proxy"
+npx tsx scripts/build-recovery.ts
 npx next build
 sudo systemctl stop dormantwallet-worker 2>/dev/null || true
 # Whatever goes wrong from here, the workers are not left stopped.

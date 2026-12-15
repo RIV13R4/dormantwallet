@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { CLASS_NAME } from "@/lib/format";
 
@@ -33,6 +34,13 @@ export function State({ value, text }: { value: string; text?: string }) {
   const [mark, color, name] = STATE[value] ?? ["–", "text-mute", value];
   return <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span aria-hidden className={`inline-grid size-4 place-items-center rounded-full border border-current text-[10px] leading-none font-bold ${color}`}>{mark}</span>{text ?? name}</span>;
 }
+
+export const ALERT_NAME: Record<string, string> = { REACTIVATED: "Reactivated", OUTGOING: "Spent", INCOMING: "Received", BALANCE_CHANGE: "Balance changed", TOKEN_MOVEMENT: "Tokens changed" };
+
+/** One link per choice, so every view has its own address. */
+export const Picks = ({ label, value, options, href }: { label: string; value?: string; options: { key?: string; name: string }[]; href: (key?: string) => string }) => (
+  <nav aria-label={label} className="flex flex-wrap gap-1.5">{options.map((o) => <Link key={o.key ?? "all"} href={href(o.key)} scroll={false} aria-current={o.key === value ? "true" : undefined} className={`rounded-md border px-2.5 py-1 text-xs ${o.key === value ? "border-[#6a9c00] bg-[#1a2610] text-acid" : "border-line text-soft hover:border-edge hover:text-ink"}`}>{o.name}</Link>)}</nav>
+);
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className="px-4 py-8 text-center text-mute">{children}</p>;
 export const Meter = ({ value, label }: { value: number; label: string }) => (

@@ -152,6 +152,7 @@ model Wallet {
   @@index([valueEur(sort: Desc), id])
   @@index([classification, valueEur(sort: Desc)])
   @@index([spendClass, valueEur(sort: Desc)])
+  @@index([networkId, spendClass, valueEur(sort: Desc)])
   @@index([lastActivityAt])
   @@index([lastOutgoingAt])
   @@index([discoveredAt])
@@ -243,6 +244,7 @@ model WalletDormancyScore {
   at             DateTime    @default(now())
 
   @@index([walletId, at(sort: Desc)])
+  @@index([at])
 }
 
 model IntelligenceSource {
@@ -397,6 +399,7 @@ model Alert {
 
   @@index([createdAt(sort: Desc)])
   @@index([readAt])
+  @@index([walletId, createdAt(sort: Desc)])
 }
 
 model Provider {

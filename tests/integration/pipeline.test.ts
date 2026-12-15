@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChainAdapter, HistoryReading, ScannedBlock } from "@/server/adapters/types";
 import { ProviderUnavailable } from "@/server/providers/client";
 
@@ -7,6 +7,11 @@ const { db } = await import("@/server/db");
 const { redis } = await import("@/server/redis");
 const { saveSettings, settingsSchema } = await import("@/server/settings");
 const steps = await import("@/worker/steps");
+const { reactivationStep } = await import("@/worker/reactivation");
+const { analyseWallet, saveBalances } = await import("@/server/services/verify");
+const { alertPage, alertQuery, databaseDetail, dashboard } = await import("@/server/services/overview");
+const { listWallets, walletQuery } = await import("@/server/services/wallets");
+const { NETWORKS } = await import("@/networks");
 
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 let net: Awaited<ReturnType<typeof db.blockchainNetwork.create>>;
@@ -167,6 +172,13 @@ describe("balances, classification and alerts", () => {
     await steps.analysisStep(net, c);
     expect(order).toEqual(["w2", "shared", "w1", "w0"]);
   });
+  it("never calls a wallet dormant by an old sighting when something newer may exist", async () => {
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    c.hist = { firstActivityAt: null, lastIncomingAt: null, lastOutgoingAt: null, neverSpent: null, complete: false, maybeNewer: true, movements: [] };
+    await index(c);
+    expect(await wallet("w1")).toMatchObject({ classification: "UNASSESSED", spendClass: "UNASSESSED", score: null, lastActivityAt: null });
+  });
   it("reclassifies when thresholds change", async () => {
     const c = new Chain();
     c.funds.set("w1", E8);
@@ -174,5 +186,153 @@ describe("balances, classification and alerts", () => {
     await saveSettings(settingsSchema.parse({ thresholds: { dormant: 5, long: 10, deep: 12, ancient: 50 } }));
     await steps.dormancyStep(day("2026-12-15"));
     expect((await wallet("w1")).classification).toBe("DEEP_DORMANT");
+  });
+  it("raises an alert when a token balance changes, not the first time it is read", async () => {
+    const token = await db.token.create({ data: { networkId: net.id, contract: "c", symbol: "TOK", name: "Test", decimals: 2, priceEur: "1" } });
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    const read = async (amount: bigint) => {
+      c.hist = { tokens: [{ contract: "c", amount }] };
+      await db.wallet.updateMany({ where: { address: "w1" }, data: { historyCheckedAt: null } });
+      await steps.analysisStep(net, c);
+    };
+    await index(c);
+    await read(50_000n);
+    await read(50_000n);
+    expect(await db.alert.count()).toBe(0);
+    await read(20_000n);
+    expect(await db.alert.findMany()).toMatchObject([{ type: "TOKEN_MOVEMENT", message: "Token balance changed since the last analysis: -300 TOK." }]);
+    expect(await db.walletBalance.count({ where: { tokenId: token.id } })).toBe(2);
+    // Below the configured size, and then with the type turned off.
+    await saveSettings(settingsSchema.parse({ autopilot: false, alertMinPercent: 50 }));
+    await read(19_900n);
+    await saveSettings(settingsSchema.parse({ autopilot: false, alertTypes: ["REACTIVATED"] }));
+    await read(0n);
+    expect(await db.alert.count()).toBe(1);
+  });
+  it("reports a change of balance that the source cannot date, once", async () => {
+    const c = new Chain();
+    c.funds.set("w1", 2n * E8);
+    await index(c);
+    c.funds.set("w1", E8);
+    for (let i = 0; i < 2; i++) {
+      await db.wallet.updateMany({ where: { address: "w1" }, data: { balanceCheckedAt: null, historyCheckedAt: null } });
+      await steps.balanceStep(net, c);
+      await steps.analysisStep(net, c);
+    }
+    const [a, ...rest] = await db.alert.findMany();
+    expect(rest).toHaveLength(0);
+    expect(a).toMatchObject({ type: "BALANCE_CHANGE", data: { previousBalance: "2", balance: "1" } });
+  });
+  it("raises one alert when two analyses of the same wallet overlap", async () => {
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    await index(c);
+    c.hist = { lastOutgoingAt: new Date(), neverSpent: false, tokens: [] };
+    // "Verify now" while the worker is already reading the same wallet: both start from the same record.
+    let open!: () => void;
+    const both = new Promise<void>((r) => { open = r; });
+    let readers = 0;
+    const plain = c.history.bind(c);
+    c.history = async () => { if (++readers === 2) open(); await both; return plain(); };
+    const { id } = await wallet("w1");
+    const s = settingsSchema.parse({});
+    await Promise.all([analyseWallet(net, c, id, s), analyseWallet(net, c, id, s, { exact: true })]);
+    expect(await db.alert.findMany()).toMatchObject([{ type: "REACTIVATED" }]);
+  });
+  it("does not report again a receipt whose balance arrived later", async () => {
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    await index(c);
+    c.hist = { lastIncomingAt: new Date() };
+    await db.wallet.updateMany({ data: { historyCheckedAt: null } });
+    await steps.analysisStep(net, c);
+    c.funds.set("w1", 2n * E8);
+    await db.wallet.updateMany({ data: { balanceCheckedAt: null } });
+    await steps.balanceStep(net, c);
+    await steps.analysisStep(net, c);
+    expect(await db.alert.findMany()).toMatchObject([{ type: "INCOMING" }]);
+  });
+  it("keeps a wallet in the queue when its balance moves during the analysis", async () => {
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    await index(c);
+    const w = await wallet("w1");
+    await db.wallet.update({ where: { id: w.id }, data: { historyCheckedAt: null } });
+    const plain = c.history.bind(c);
+    c.history = async () => { await saveBalances(net, [w], new Map([["w1", { balance: 0n, totalReceived: E8, txCount: 2 }]]), { eur: "40000", usd: "44000" }); return plain(); };
+    await analyseWallet(net, c, w.id, settingsSchema.parse({}));
+    expect((await wallet("w1")).historyCheckedAt).toBeNull();
+    c.history = plain;
+    c.hist = { lastOutgoingAt: new Date(), neverSpent: false };
+    await steps.analysisStep(net, c);
+    expect((await db.alert.findMany()).map((a) => a.type)).toEqual(["REACTIVATED"]);
+    expect((await wallet("w1")).historyCheckedAt).not.toBeNull();
+  });
+  it("filters and marks alerts", async () => {
+    const w = await db.wallet.create({ data: { networkId: net.id, address: "a1", seenFirstAt: day("2012-01-01"), seenLastAt: day("2012-01-01") } });
+    await db.alert.createMany({ data: [{ walletId: w.id, type: "INCOMING", message: "1", data: {}, readAt: new Date() }, { walletId: w.id, type: "REACTIVATED", message: "2", data: {} }, { walletId: w.id, type: "INCOMING", message: "3", data: {} }] });
+    const total = async (o: object) => (await alertPage(alertQuery.parse(o))).total;
+    expect([await total({}), await total({ type: "INCOMING" }), await total({ unread: "1" }), await total({ network: "bitcoin", type: "INCOMING", unread: "1" }), await total({ network: "ethereum" })]).toEqual([3, 2, 2, 1, 0]);
+    expect((await alertPage(alertQuery.parse({ size: 2, page: 2 }))).items).toHaveLength(1);
+  });
+});
+
+describe("networks whose blocks are not followed", () => {
+  it("notices by itself that a dormant wallet spent", async () => {
+    const key = NETWORKS.find((n) => !n.followsBlocks)!.key;
+    net = await db.blockchainNetwork.update({ where: { id: net.id }, data: { key } });
+    await saveSettings(settingsSchema.parse({ autopilot: false }));
+    const c = new Chain();
+    c.key = key;
+    c.funds.set("w1", E8);
+    await db.scanJob.create({ data: { networkId: net.id, fromHeight: 0, toHeight: 2, step: 1, blocksTotal: 3, checkpoint: { create: { nextHeight: 0 } } } });
+    await steps.indexerStep(net, c);
+    await steps.balanceStep(net, c);
+    await steps.analysisStep(net, c);
+    expect(await reactivationStep(net, c)).toHaveProperty("skipped"); // checked a moment ago
+    c.funds.set("w1", E8 / 2n);
+    c.hist = { lastOutgoingAt: new Date(), neverSpent: false };
+    await db.wallet.updateMany({ data: { balanceCheckedAt: new Date(Date.now() - 5 * 3_600_000) } });
+    expect(await reactivationStep(net, c)).toEqual({ checked: 1, moved: 1, oldestHours: 5 });
+    await steps.analysisStep(net, c);
+    expect(await db.alert.findMany()).toMatchObject([{ type: "REACTIVATED" }]);
+  });
+});
+
+describe("administration", () => {
+  it("filters by total received at today's price", async () => {
+    const base = { networkId: net.id, seenFirstAt: day("2012-01-01"), seenLastAt: day("2012-01-01"), balance: "0", valueEur: "0" };
+    await db.wallet.createMany({ data: [{ ...base, address: "small", totalReceived: "249999" }, { ...base, address: "exact", totalReceived: "250000" }, { ...base, address: "unknown" }] });
+    const r = await listWallets(walletQuery.parse({ status: "all", minReceivedEur: "100" }));
+    expect(r.items.map((w) => w.address)).toEqual(["exact"]);
+    expect(r.total).toBe(1);
+    expect((await listWallets(walletQuery.parse({ status: "all", maxReceivedEur: "100" }))).total).toBe(2);
+    expect((await listWallets(walletQuery.parse({ status: "all", q: "sma" }))).items.map((w) => w.address)).toEqual(["small"]);
+  });
+  it("cleans only what retention says and keeps the last score of each wallet", async () => {
+    const w = await db.wallet.create({ data: { networkId: net.id, address: "a1", seenFirstAt: day("2012-01-01"), seenLastAt: day("2012-01-01") } });
+    const score = { walletId: w.id, score: 1, classification: "ANCIENT" as const, components: [], methodVersion: 1 };
+    await db.walletDormancyScore.createMany({ data: [{ ...score, at: day("2020-01-01") }, { ...score, at: day("2021-01-01") }] });
+    const alert = { walletId: w.id, type: "INCOMING" as const, message: "", data: {}, createdAt: day("2020-01-01") };
+    await db.alert.createMany({ data: [{ ...alert, readAt: day("2020-01-02") }, alert] });
+    await steps.maintenanceStep();
+    expect([await db.walletDormancyScore.count(), await db.alert.count()]).toEqual([2, 2]);
+    await saveSettings(settingsSchema.parse({ retention: { alerts: 30, scores: 30, usage: 0, audit: 0 } }));
+    expect(await steps.maintenanceStep()).toMatchObject({ alerts: 1, scores: 1 });
+    expect((await db.walletDormancyScore.findFirstOrThrow()).at).toEqual(day("2021-01-01"));
+    expect((await db.alert.findFirstOrThrow()).readAt).toBeNull();
+    expect(await db.auditLog.count({ where: { action: "maintenance.clean" } })).toBeGreaterThan(0);
+  });
+  it("answers the dashboard and database health queries", async () => {
+    // Redis is the real one: these figures must neither come from its cache nor end up in it.
+    vi.spyOn(redis(), "get").mockResolvedValue(null);
+    const set = vi.spyOn(redis(), "set").mockResolvedValue("OK");
+    expect((await dashboard()).hourly).toHaveLength(24);
+    const d = await databaseDetail();
+    expect(d.tables.length).toBeGreaterThan(0);
+    expect(d.maxConnections).toBeGreaterThan(0);
+    expect(set).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
   });
 });

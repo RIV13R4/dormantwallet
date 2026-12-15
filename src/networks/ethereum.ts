@@ -32,7 +32,9 @@ export const ethereum: NetworkInfo = {
       limitations: "No past state without a token. Some of its servers lack old blocks. Pauses us when used fast." },
     { key: "eth-blast", name: "Blast Ethereum", purpose: "Ethereum account history (archive), blocks and balances", minIntervalMs: 250, dailyQuota: 150_000,
       limitations: "Full archive state. Public endpoint without guarantees: it may change or disappear." },
+    { key: "eth-tenderly", name: "Tenderly Ethereum", purpose: "Ethereum account history (archive), shared with Blast. Backup for blocks and balances", minIntervalMs: 1500, dailyQuota: 40_000,
+      limitations: "Full archive state. 20 calls a second and 1 GB a day for each IP address, all its networks together, so it gets 8 calls in each request." },
     { key: "eth-mevblocker", name: "MEV Blocker Ethereum", purpose: "Backup for account history", minIntervalMs: 2500, dailyQuota: 5_000,
-      limitations: "Archive state, but meant for sending transactions. Used only when Blast is paused." },
+      limitations: "Archive state, but meant for sending transactions. Used only when Blast and Tenderly are paused." },
   ],
 };

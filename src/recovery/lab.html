@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="%CSP%">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="google" content="notranslate">
+<title>Recovery Lab - DORMANTWALLET</title>
+<style>%STYLE%</style>
+</head>
+<body>
+<header class="top">
+  <div><strong>DORMANT<span>WALLET</span></strong> Recovery Lab</div>
+  <button type="button" id="clear" class="btn">Clear everything</button>
+</header>
+<main>
+  <section class="panel warn" aria-labelledby="h-warn">
+    <h1 id="h-warn">Before you open or type anything</h1>
+    <p id="net" role="status"></p>
+    <ul>
+      <li>Everything happens inside this page, on your computer. It has no way to send, store or log anything, and its own policy forbids any connection.</li>
+      <li>That does not protect you from the computer itself. If it may have a virus, or the screen is shared or recorded, stop here.</li>
+      <li>The safest way is to download this file, disconnect the network, open the file in a browser without extensions, and restart the computer afterwards.</li>
+      <li>Use it only with your own wallet, and with a COPY of the backup.</li>
+      <li>It does not guess. It checks one phrase or one password that you type, and never searches for missing words or variations.</li>
+    </ul>
+    <label class="check"><input type="checkbox" id="accept" autocomplete="off"> <span>I understand. This is my own wallet and I trust this computer.</span></label>
+  </section>
+  <noscript><p class="panel">This page needs JavaScript, which runs only inside it.</p></noscript>
+
+  <div id="lab" hidden>
+    <section class="panel" aria-labelledby="h-file">
+      <h2 id="h-file">1. Identify a backup file</h2>
+      <p>The file is read in memory. Keys and phrases found inside are never shown, only the fact that they are there.</p>
+      <label for="file">Copy of the backup file</label>
+      <input type="file" id="file" class="field" autocomplete="off">
+      <div id="file-out" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" id="keystore" aria-labelledby="h-key" hidden>
+      <h2 id="h-key">Password of this Ethereum keystore</h2>
+      <p>Checks one password against the file, without decrypting the key. After a wrong one there is a wait, longer each time.</p>
+      <div class="form" id="key-form">
+        <label for="password">Password</label>
+        <input type="password" id="password" class="field" autocomplete="off" spellcheck="false" writingsuggestions="false" autocapitalize="off">
+        <button type="button" class="btn main" id="key-go">Check this password</button>
+      </div>
+      <div id="key-out" role="status"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-phrase">
+      <h2 id="h-phrase">2. Check a recovery phrase</h2>
+      <p>For BIP39 phrases in English. The address is optional: with it, the page says whether the phrase gives that address among the first %PER_PATH% of each documented path.</p>
+      <div class="form" id="phrase-form">
+        <label for="phrase">Your recovery phrase</label>
+        <textarea id="phrase" class="field" rows="3" autocomplete="off" spellcheck="false" writingsuggestions="false" autocapitalize="off" autocorrect="off"></textarea>
+        <label for="passphrase">Passphrase, also called 25th word (only if you used one)</label>
+        <input type="password" id="passphrase" class="field" autocomplete="off" spellcheck="false" writingsuggestions="false" autocapitalize="off">
+        <label for="address">One address of your wallet (optional)</label>
+        <input type="text" id="address" class="field mono" autocomplete="off" spellcheck="false" writingsuggestions="false" autocapitalize="off">
+        <button type="button" class="btn main" id="phrase-go">Check</button>
+      </div>
+      <div id="phrase-out" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="h-next">
+      <h2 id="h-next">3. Restore it in official software</h2>
+      <label for="guide">Format</label>
+      <select id="guide" class="field"></select>
+      <div id="guide-out"></div>
+      <h3>Care with scams</h3>
+      <ul id="scams"></ul>
+    </section>
+
+    <section class="panel" aria-labelledby="h-report">
+      <h2 id="h-report">4. Feasibility report</h2>
+      <p>A text file with the format, the checks, the hash of the file and the result. It includes the address you typed, if any. It never includes phrases, passwords, keys or file contents.</p>
+      <pre id="preview" tabindex="0" aria-label="Report"></pre>
+      <button type="button" class="btn main" id="save">Download the report</button>
+    </section>
+  </div>
+</main>
+<script>%SCRIPT%</script>
+</body>
+</html>

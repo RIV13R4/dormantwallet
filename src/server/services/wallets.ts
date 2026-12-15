@@ -1,7 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "../db";
+import { NETWORKS } from "../../networks";
 import { YEAR_MS } from "../domain/dormancy";
+import { latestPrice, unitsWorth } from "./store";
 
 export const CLASSES = ["ACTIVE", "DORMANT", "LONG_DORMANT", "DEEP_DORMANT", "ANCIENT"] as const;
 const list = <T extends string>(values: readonly T[]) => z.string().transform((s) => s.split(",").filter(Boolean)).pipe(z.array(z.enum(values as [T, ...T[]])));
@@ -20,6 +22,8 @@ export const walletQuery = z.object({
   class: list(CLASSES).optional(),
   status: z.enum(["assessed", "funded", "all"]).catch("assessed"),
   minEur: num, maxEur: num, minYears: num, minTx: num, maxTx: num, minScore: num,
+  /** Everything ever received, valued at today's price. Only networks with transaction outputs have this figure. */
+  minReceivedEur: num, maxReceivedEur: num,
   incomingBefore: date, outgoingBefore: date, firstBefore: date,
   confidence: list(["LOW", "MEDIUM", "HIGH"] as const).optional(),
   token: z.string().max(24).optional().transform((v) => v || undefined),
@@ -31,11 +35,22 @@ export const walletQuery = z.object({
 });
 export type WalletQuery = z.infer<typeof walletQuery>;
 
-export function walletWhere(f: WalletQuery): Prisma.WalletWhereInput {
+/** The price is the same for every wallet of a network, so the limits are turned into coins and the column is compared as it is. */
+async function receivedWhere(f: WalletQuery, nets: { id: number; key: string; decimals: number }[]): Promise<Prisma.WalletWhereInput> {
+  const utxo = nets.filter((n) => NETWORKS.some((i) => i.key === n.key && i.model === "UTXO"));
+  const priced = (await Promise.all(utxo.map(async (n) => ({ ...n, price: await latestPrice(n.id) })))).filter((n) => n.price);
+  const side = (n: (typeof priced)[number], eur: number | undefined, round: "up" | "down") => (eur === undefined ? undefined : unitsWorth(eur, n.decimals, n.price!.eur, round).toString());
+  return { OR: priced.map((n) => ({ networkId: n.id, totalReceived: { gte: side(n, f.minReceivedEur, "up"), lte: side(n, f.maxReceivedEur, "down") } })) };
+}
+
+export async function walletWhere(f: WalletQuery): Promise<Prisma.WalletWhereInput> {
+  const nets = (await db.blockchainNetwork.findMany({ select: { id: true, key: true, decimals: true } })).filter((n) => !f.network || n.key === f.network);
   const and: Prisma.WalletWhereInput[] = [];
   const classField = f.basis === "spend" ? "spendClass" : "classification";
   if (f.q) and.push({ address: f.q.length >= 26 ? { in: [f.q, f.q.toLowerCase()] } : { startsWith: f.q.startsWith("0x") ? f.q.toLowerCase() : f.q } });
-  if (f.network) and.push({ network: { key: f.network } });
+  // Plain ids, also for an address without a network: the index on (network, address) needs them.
+  if (f.network || f.q) and.push({ networkId: { in: nets.map((n) => n.id) } });
+  if (f.minReceivedEur !== undefined || f.maxReceivedEur !== undefined) and.push(await receivedWhere(f, nets));
   if (f.status === "assessed") and.push({ classification: { not: "UNASSESSED" } });
   if (f.status === "funded") and.push({ balance: { gt: 0 } });
   if (f.class?.length) and.push({ [classField]: { in: f.class } });
@@ -66,17 +81,16 @@ export type WalletRow = Prisma.WalletGetPayload<{ select: typeof listSelect }>;
 const order = (f: WalletQuery): Prisma.WalletOrderByWithRelationInput[] => [{ [SORTS[f.sort]]: f.sort === "discovered" ? f.dir : { sort: f.dir, nulls: "last" } }, { id: "asc" }];
 
 export async function listWallets(f: WalletQuery) {
-  const where = walletWhere(f);
-  const [total, sum, items] = await Promise.all([
-    db.wallet.count({ where }),
-    db.wallet.aggregate({ where, _sum: { valueEur: true } }),
+  const where = await walletWhere(f);
+  const [all, items] = await Promise.all([
+    db.wallet.aggregate({ where, _count: true, _sum: { valueEur: true } }),
     db.wallet.findMany({ where, orderBy: order(f), skip: (f.page - 1) * f.size, take: f.size, select: listSelect }),
   ]);
-  return { total, totalEur: sum._sum.valueEur, page: f.page, size: f.size, items };
+  return { total: all._count, totalEur: all._sum.valueEur, page: f.page, size: f.size, items };
 }
 
 export const EXPORT_LIMIT = 50_000;
-export const exportWallets = (f: WalletQuery) => db.wallet.findMany({ where: walletWhere(f), orderBy: order(f), take: EXPORT_LIMIT, select: listSelect });
+export const exportWallets = async (f: WalletQuery) => db.wallet.findMany({ where: await walletWhere(f), orderBy: order(f), take: EXPORT_LIMIT, select: listSelect });
 
 const parseId = (id: string) => (/^\d{1,18}$/.test(id) ? BigInt(id) : -1n);
 export const getWallet = (id: string) => db.wallet.findUnique({ where: { id: parseId(id) }, include: { network: true } });
