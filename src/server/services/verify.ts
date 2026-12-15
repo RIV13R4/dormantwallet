@@ -46,7 +46,8 @@ export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint,
   const firstActivityAt = h.firstActivityAt ?? null;
   const lastActivityAt = later(h.lastIncomingAt, h.lastOutgoingAt, w.seenLastAt);
   const facts = { firstActivityAt, lastActivityAt, lastIncomingAt: h.lastIncomingAt, lastOutgoingAt: h.lastOutgoingAt, neverSpent: h.neverSpent };
-  const result = assess({ ...facts, txCount: w.txCount, seenFirstAt: w.seenFirstAt }, now, settings.thresholds);
+  const txCount = h.sentCount ?? w.txCount;
+  const result = assess({ ...facts, txCount, seenFirstAt: w.seenFirstAt }, now, settings.thresholds);
   const confidence = rateConfidence({ ...facts, complete: h.complete, reconciled: h.reconciled });
   const alerts = w.classification === "UNASSESSED" ? [] : changes(net, w, h, balance, lastActivityAt);
   const known = h.tokens ? await db.token.findMany({ where: { networkId: net.id } }) : [];
@@ -72,7 +73,7 @@ export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint,
     await tx.wallet.update({
       where: { id },
       data: {
-        ...facts, kind: "ACCOUNT", historyComplete: h.complete, historyCheckedAt: now, historyError: null, historyAttempts: 0, classification: result.classification, spendClass: result.spendClass, score: result.score,
+        ...facts, txCount, kind: "ACCOUNT", historyComplete: h.complete, historyCheckedAt: now, historyError: null, historyAttempts: 0, classification: result.classification, spendClass: result.spendClass, score: result.score,
         confidence, confidenceNote: h.notes.join(" ") || null, tokensEur: h.tokens ? formatUnits(tokensEur, 2).replace(/,/g, "") : null,
       },
     });

@@ -3,7 +3,7 @@ export type ScannedBlock = {
   height: number; hash: string; time: Date; txCount: number;
   participants: Participant[]; unaddressed: number; source: string;
 };
-/** txCount: every transaction on UTXO chains, only those SENT (the nonce) on account chains. */
+/** txCount: every transaction of the address on UTXO chains, null on account chains (see sentCount). */
 export type BalanceReading = { balance: bigint; totalReceived: bigint | null; txCount: number | null };
 export type Movement = { hash: string; height: number | null; time: Date; direction: "IN" | "OUT"; amount: bigint };
 /** One per token in the list of the chain, zero included. */
@@ -22,6 +22,8 @@ export type HistoryReading = {
   reconciled: boolean;
   notes: string[];
   tokens?: TokenReading[];
+  /** Account chains: transactions sent, read together with the history. */
+  sentCount?: number;
 };
 
 /**

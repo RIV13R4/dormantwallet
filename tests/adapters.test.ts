@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BitcoinAdapter } from "@/server/adapters/bitcoin";
 import { EthereumAdapter } from "@/server/adapters/ethereum";
+import { decodeBalances, encodeBalances } from "@/server/adapters/multicall";
 import { ProviderRejected } from "@/server/providers/client";
 import { FakeClient, off } from "./fake";
 
@@ -79,6 +80,16 @@ function node(events: Event[], opt: { code?: string; top?: number; tokens?: Reco
 const eth = (n: FakeClient) => new EthereumAdapter([[n, "http://n"]], [[n, "http://n"]]);
 const t = (h: number) => new Date(h * 10_000);
 const now = (balance: bigint, txCount: number) => ({ balance, totalReceived: null, txCount });
+
+describe("Multicall", () => {
+  const word = (n: bigint | number) => n.toString(16).padStart(64, "0");
+  it("encodes whole words and decodes balances in order", () => {
+    expect((encodeBalances([EME, OTHER]).length - 10) % 64).toBe(0);
+    const answer = `0x${word(32)}${word(2)}${word(64)}${word(192)}${[5n, 10n ** 30n].map((v) => word(1) + word(64) + word(32) + word(v)).join("")}`;
+    expect(decodeBalances(answer, 2)).toEqual([5n, 10n ** 30n]);
+    expect(() => decodeBalances("0x", 2)).toThrow();
+  });
+});
 
 describe("Ethereum adapter", () => {
   it("ignores recipients of calls that move no ETH", async () => {

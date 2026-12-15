@@ -2,6 +2,7 @@ import type { HttpClient } from "../providers/client";
 import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
 import { ETH_TOKENS } from "../domain/tokens";
+import { decodeBalances, encodeBalances, MULTICALL } from "./multicall";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
 
 type RpcTx = { hash: string; from: string; to: string | null; value: string };
@@ -28,7 +29,7 @@ export class EthereumAdapter implements ChainAdapter {
   readonly key = "ethereum";
   readonly confirmations = 12;
   readonly blockBatch = 10;
-  readonly balanceBatch = 30;
+  readonly balanceBatch = 400;
   readonly firstStep = 16_384;
   readonly blocksPerYear = 2_628_000;
 
@@ -44,7 +45,7 @@ export class EthereumAdapter implements ChainAdapter {
     for (let k = 0; k < pool.length; k++) {
       const [client, url] = pool[(start + k) % pool.length];
       if (k < pool.length - 1 && !(await client.available())) continue;
-      try {
+      for (let attempt = 0; attempt < 3; attempt++) try {
         const r = await client.post<{ id: number; result?: unknown; error?: { message: string } }[]>(url, calls.map((c, id) => ({ jsonrpc: "2.0", id, ...c })));
         if (!Array.isArray(r)) throw new Error(`Unexpected RPC answer: ${JSON.stringify(r).slice(0, 160)}`);
         const byId = new Map(r.map((x) => [x.id, x]));
@@ -55,7 +56,10 @@ export class EthereumAdapter implements ChainAdapter {
         });
       } catch (e) {
         last = e;
-        log.debug({ provider: client.key, method: calls[0].method, error: String(e).slice(0, 200) }, "trying the next node");
+        log.debug({ provider: client.key, method: calls[0].method, error: String(e).slice(0, 200) }, "node refused");
+        // Per-second allowances are reported inside a successful answer and recover at once.
+        if (!/per second|capacity/i.test(String(e))) break;
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
       }
     }
     throw last;
@@ -87,10 +91,9 @@ export class EthereumAdapter implements ChainAdapter {
 
   async balances(addresses: string[]): Promise<Map<string, BalanceReading>> {
     if (!addresses.length) return new Map();
-    const r = (await this.call(this.nodes, addresses.flatMap((a) => [
-      { method: "eth_getBalance", params: [a, "latest"] }, { method: "eth_getTransactionCount", params: [a, "latest"] },
-    ]), true)) as string[];
-    return new Map(addresses.map((a, i) => [a, { balance: BigInt(r[2 * i]), totalReceived: null, txCount: Number(r[2 * i + 1]) }]));
+    const [r] = (await this.call(this.nodes, [{ method: "eth_call", params: [{ to: MULTICALL, data: encodeBalances(addresses) }, "latest"] }], true)) as string[];
+    const values = decodeBalances(r, addresses.length);
+    return new Map(addresses.map((a, i) => [a, { balance: values[i], totalReceived: null, txCount: null }]));
   }
 
   private async states(address: string, heights: number[]): Promise<Map<number, State>> {
@@ -134,7 +137,7 @@ export class EthereumAdapter implements ChainAdapter {
     const top = (await this.tip()) - this.confirmations;
     const now = (await this.states(address, [top])).get(top)!;
     const tokens = await this.tokens(address);
-    if (now.nonce === 0 && now.balance === 0n) return { kind: "ACCOUNT", ...none, neverSpent: true, complete: true, reconciled: current.balance === 0n, notes: [], tokens };
+    if (now.nonce === 0 && now.balance === 0n) return { kind: "ACCOUNT", ...none, neverSpent: true, complete: true, reconciled: current.balance === 0n, notes: [], tokens, sentCount: 0 };
 
     const searches: Search[] = [
       { lo: -1, hi: top, test: (s) => s.nonce > 0 || s.balance > 0n },
@@ -160,7 +163,7 @@ export class EthereumAdapter implements ChainAdapter {
     if (!reconciled) notes.push("The balance moved while it was being analysed.");
     return {
       kind: "ACCOUNT", movements, firstActivityAt: times.get(first)!, lastIncomingAt: received ? times.get(change)! : null,
-      lastOutgoingAt: sent === undefined ? null : times.get(sent)!, neverSpent: sent === undefined, complete: true, reconciled, notes, tokens,
+      lastOutgoingAt: sent === undefined ? null : times.get(sent)!, neverSpent: sent === undefined, complete: true, reconciled, notes, tokens, sentCount: now.nonce,
     };
   }
 
