@@ -159,6 +159,16 @@ describe("Ethereum adapter", () => {
     const pruned = new FakeClient("p", (_u, b) => (b as Req[]).map((r) => ({ id: r.id, error: { message: "pruned history unavailable" } })));
     await expect(new EthereumAdapter([[full, "http://f"], [pruned, "http://p"]], []).blocks([1])).rejects.toBeInstanceOf(ProviderUnavailable);
   });
+  it("asks again only for the answers that were refused", async () => {
+    const sizes: number[] = [];
+    const n = new FakeClient("n", (_u, b) => {
+      const list = b as Req[];
+      sizes.push(list.length);
+      return list.map((r, i) => (i % 2 ? { id: r.id, error: { message: "exceeded its compute units per second capacity" } } : { id: r.id, result: { number: r.params[0], hash: "b", timestamp: "0x1", miner: OTHER, transactions: [] } }));
+    });
+    expect((await new EthereumAdapter([[n, "http://n"]], [], 0, 0).blocks([5, 6, 7, 8])).map((b) => b.height)).toEqual([5, 6, 7, 8]);
+    expect(sizes).toEqual([4, 2, 1]);
+  });
   it("leaves the last receipt empty when only an older one exists", async () => {
     const h = await eth(node([{ h: 10, nonce: 0, balance: 100n }, { h: 20, nonce: 1, balance: 40n }])).history(EME, now(40n, 1), true);
     expect(h.lastIncomingAt).toBeNull();

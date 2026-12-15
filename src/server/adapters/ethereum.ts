@@ -18,6 +18,8 @@ const GENESIS_TIME = 1_438_269_973;
 /** Blocks in a day. Bulk analysis dates events on this grid: exact dating takes three times as many state reads. */
 const DAY = 7200;
 const STATES_PER_REQUEST = 25;
+const ATTEMPTS = 5;
+const THROTTLED = /per second|capacity/i;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 /**
@@ -38,35 +40,37 @@ export class EthereumAdapter implements ChainAdapter {
   readonly blocksPerYear = 2_628_000;
 
   /** `nodes` serve blocks and present state, `archives` any past state. Each list is tried in turn. */
-  constructor(private readonly nodes: Node[], private readonly archives: Node[], private readonly gatherMs = 40) {}
+  constructor(private readonly nodes: Node[], private readonly archives: Node[], private readonly gatherMs = 40, private readonly retryMs = 600) {}
 
   normalize(address: string) { return normalizeEvm(address); }
 
   private turn = 0;
+  /** Sends `calls` in one request. Answers already received are kept: only the missing ones are asked again. */
   private async call(pool: Node[], calls: Call[], rotate = false): Promise<unknown[]> {
+    const got = new Map<number, unknown>();
     let last: unknown;
     let busy = false;
     const start = rotate ? this.turn++ : 0;
     for (let k = 0; k < pool.length; k++) {
       const [client, url] = pool[(start + k) % pool.length];
       if (k < pool.length - 1 && !(await client.available())) { busy = true; continue; }
-      for (let attempt = 0; attempt < 3; attempt++) try {
-        const r = await client.post<{ id: number; result?: unknown; error?: { message: string } }[]>(url, calls.map((c, id) => ({ jsonrpc: "2.0", id, ...c })));
+      for (let attempt = 0; attempt < ATTEMPTS; attempt++) try {
+        const missing = calls.flatMap((c, id) => (got.has(id) ? [] : [{ jsonrpc: "2.0", id, ...c }]));
+        const r = await client.post<{ id: number; result?: unknown; error?: { message: string } }[]>(url, missing);
         if (!Array.isArray(r)) throw new Error(`Unexpected RPC answer: ${JSON.stringify(r).slice(0, 160)}`);
-        const byId = new Map(r.map((x) => [x.id, x]));
-        return calls.map((c, id) => {
-          const x = byId.get(id);
-          if (!x || x.error || x.result === undefined || x.result === null) throw new Error(`${c.method}: ${x?.error?.message ?? "no result"}`);
-          return x.result;
-        });
+        for (const x of r) if (!x.error && x.result !== undefined && x.result !== null) got.set(x.id, x.result);
+        if (missing.every((m) => got.has(m.id))) return calls.map((_, id) => got.get(id));
+        // A real refusal matters more than a full allowance, which is only a matter of waiting.
+        const errors = r.flatMap((x) => (x.error ? [x.error.message] : []));
+        throw new Error(`${calls[0].method}: ${errors.find((m) => !THROTTLED.test(m)) ?? errors[0] ?? "no result"}`);
       } catch (e) {
         last = e;
-        const throttled = /per second|capacity/i.test(String(e));
+        const throttled = THROTTLED.test(String(e));
         busy ||= throttled || e instanceof ProviderUnavailable;
         log.debug({ provider: client.key, method: calls[0].method, error: String(e).slice(0, 200) }, "node refused");
         // Per-second allowances are reported inside a successful answer and recover at once.
         if (!throttled) break;
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, this.retryMs * (attempt + 1)));
       }
     }
     // Another node could have answered, so this is a matter of waiting and not a fault of the request.
