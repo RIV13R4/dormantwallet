@@ -3,6 +3,7 @@ import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
 import { ETH_TOKENS } from "../domain/tokens";
 import { decodeBalances, encodeBalances, MULTICALL } from "./multicall";
+import { gather, packs } from "./gather";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
 
 type RpcTx = { hash: string; from: string; to: string | null; value: string };
@@ -37,7 +38,7 @@ export class EthereumAdapter implements ChainAdapter {
   readonly blocksPerYear = 2_628_000;
 
   /** `nodes` serve blocks and present state, `archives` any past state. Each list is tried in turn. */
-  constructor(private readonly nodes: Node[], private readonly archives: Node[]) {}
+  constructor(private readonly nodes: Node[], private readonly archives: Node[], private readonly gatherMs = 40) {}
 
   normalize(address: string) { return normalizeEvm(address); }
 
@@ -103,33 +104,16 @@ export class EthereumAdapter implements ChainAdapter {
     return new Map(addresses.map((a, i) => [a, { balance: values[i], totalReceived: null, txCount: null }]));
   }
 
-  private waiting: { address: string; height: number; done: (s: State) => void; fail: (e: unknown) => void }[] = [];
-  private timer?: NodeJS.Timeout;
-
   /** Reads of every wallet being analysed at this moment travel together in as few requests as possible. */
-  private stateAt(address: string, height: number): Promise<State> {
-    return new Promise((done, fail) => {
-      this.waiting.push({ address, height, done, fail });
-      this.timer ??= setTimeout(() => {
-        this.timer = undefined;
-        const all = this.waiting;
-        this.waiting = [];
-        for (let i = 0; i < all.length; i += STATES_PER_REQUEST) void this.readStates(all.slice(i, i + STATES_PER_REQUEST));
-      }, 40);
-    });
-  }
-
-  private async readStates(list: typeof this.waiting) {
-    try {
-      const r = (await this.call(this.archives, list.flatMap((x) => [
-        { method: "eth_getTransactionCount", params: [x.address, hex(x.height)] }, { method: "eth_getBalance", params: [x.address, hex(x.height)] },
-      ]))) as string[];
-      list.forEach((x, k) => x.done({ nonce: Number(r[2 * k]), balance: BigInt(r[2 * k + 1]) }));
-    } catch (e) { for (const x of list) x.fail(e); }
-  }
+  private readonly stateAt = gather<{ address: string; height: number }, State>((all) => packs(all, STATES_PER_REQUEST), async (list) => {
+    const r = (await this.call(this.archives, list.flatMap((x) => [
+      { method: "eth_getTransactionCount", params: [x.address, hex(x.height)] }, { method: "eth_getBalance", params: [x.address, hex(x.height)] },
+    ]))) as string[];
+    return list.map((_, k) => ({ nonce: Number(r[2 * k]), balance: BigInt(r[2 * k + 1]) }));
+  }, () => this.gatherMs);
 
   private async states(address: string, heights: number[]): Promise<Map<number, State>> {
-    const read = await Promise.all(heights.map((h) => this.stateAt(address, h)));
+    const read = await Promise.all(heights.map((h) => this.stateAt({ address, height: h })));
     return new Map(heights.map((h, i) => [h, read[i]]));
   }
 

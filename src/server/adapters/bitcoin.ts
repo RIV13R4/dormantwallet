@@ -1,9 +1,10 @@
 import { ProviderRejected, ProviderUnavailable, type HttpClient } from "../providers/client";
 import { normalizeBitcoin, p2pkAddress } from "../domain/address";
+import { gather, packs } from "./gather";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
 
 type BciTx = {
-  hash: string; time: number; block_height: number | null; result?: number;
+  hash: string; time: number; block_height: number | null;
   inputs: { prev_out?: { addr?: string; value: number } | null }[];
   out: { addr?: string; value: number }[];
 };
@@ -19,18 +20,21 @@ type EsploraTx = {
 const BCI = "https://blockchain.info";
 const PAGE = 25;
 const MAX_PAGES = 6;
+/** Blockchain.com returns at most this many transactions per request, for one address or for a group. */
+const BCI_PAGE = 100;
+const GROUP = 40;
 
 export class BitcoinAdapter implements ChainAdapter {
   readonly key = "bitcoin";
   readonly confirmations = 2;
   readonly blockBatch = 1;
   readonly balanceBatch = 200;
-  readonly historyBatch = 6;
+  readonly historyBatch = 40;
   readonly firstStep = 1024;
   readonly blocksPerYear = 52_560;
 
   /** `explorers` are interchangeable Esplora instances: [client, base URL]. */
-  constructor(private readonly bci: HttpClient, private readonly explorers: [HttpClient, string][]) {}
+  constructor(private readonly bci: HttpClient, private readonly explorers: [HttpClient, string][], private readonly gatherMs = 40) {}
 
   normalize(address: string) { return normalizeBitcoin(address); }
 
@@ -102,40 +106,65 @@ export class BitcoinAdapter implements ChainAdapter {
     }
   }
 
+  private async multiaddr(addresses: string[], offset = 0) {
+    // Not /rawaddr: that endpoint refuses nearly every request without a key.
+    return this.bci.get<{ addresses: { address: string; n_tx: number }[]; txs: BciTx[] }>(`${BCI}/multiaddr?active=${addresses.join("|")}&n=${BCI_PAGE}${offset ? `&offset=${offset}` : ""}`);
+  }
+
+  /** Wallets with few transactions share one request: together they fit in a single answer. */
+  private readonly grouped = gather<{ address: string; count: number }, Movement[]>((all) => packs(all, GROUP, BCI_PAGE, (x) => x.count), async (list) => {
+    const { txs } = await this.multiaddr(list.map((x) => x.address));
+    return list.map(({ address }) => txs.filter((t) => touches(t, address)).map((t) => bciMove(t, address)));
+  }, () => this.gatherMs);
+
   async history(address: string, current: BalanceReading): Promise<HistoryReading> {
     const neverSpent = current.totalReceived === null ? null : current.totalReceived === current.balance;
     const expected = current.txCount;
+    const adds = () => moves.reduce((s, m) => s + m.amount, 0n) === current.balance;
     const notes: string[] = [];
     let moves: Movement[] = [];
     let complete = false;
     const done = () => moves.some((m) => m.direction === "IN") && (neverSpent === true || moves.some((m) => m.direction === "OUT"));
 
-    for (let page = 0, after = ""; page < MAX_PAGES; page++) {
-      const txs = await this.esplora<EsploraTx[]>(`/address/${address}/txs/chain${after}`);
-      moves.push(...txs.map((t) => esploraMove(t, address)));
-      if (txs.length < PAGE) { complete = true; break; }
-      if (done()) break;
-      after = `/${txs[txs.length - 1].txid}`;
+    if (expected !== null && expected <= BCI_PAGE / 2 && (await this.bci.available())) {
+      try {
+        moves = await this.grouped({ address, count: expected });
+        // Accepted only when nothing is missing. Otherwise the wallet is read on its own.
+        complete = moves.length === expected && adds();
+      } catch (e) { if (!(e instanceof ProviderUnavailable || e instanceof ProviderRejected)) throw e; }
     }
-    if (complete && expected !== null && moves.length !== expected) {
-      // Pay-to-public-key coins, or transactions too recent for one of the two sources.
-      notes.push(`Explorers list ${moves.length} transactions and Blockchain.com ${expected}. The Blockchain.com history was used.`);
+    if (!complete) {
+      let paused: ProviderUnavailable | undefined;
       moves = [];
-      complete = false;
-      for (let offset = 0; offset < 200; offset += 50) {
-        // Not /rawaddr: that endpoint refuses nearly every request without a key.
-        const r = await this.bci.get<{ addresses: { n_tx: number }[]; txs: BciTx[] }>(`${BCI}/multiaddr?active=${address}&n=50&offset=${offset}`);
-        const listed = r.addresses[0].n_tx;
-        moves.push(...r.txs.map((t) => ({
-          hash: t.hash, height: t.block_height ?? null, time: new Date(t.time * 1000), amount: BigInt(t.result ?? 0),
-          direction: t.inputs.some((i) => i.prev_out?.addr === address) ? "OUT" as const : "IN" as const,
-        })));
-        if (moves.length >= listed || !r.txs.length) { complete = moves.length >= listed; break; }
-        if (done()) break;
+      try {
+        for (let page = 0, after = ""; page < MAX_PAGES; page++) {
+          const txs = await this.esplora<EsploraTx[]>(`/address/${address}/txs/chain${after}`);
+          moves.push(...txs.map((t) => esploraMove(t, address)));
+          if (txs.length < PAGE) { complete = true; break; }
+          if (done()) break;
+          after = `/${txs[txs.length - 1].txid}`;
+        }
+      } catch (e) {
+        if (!(e instanceof ProviderUnavailable)) throw e;
+        paused = e;
+      }
+      // Pay-to-public-key coins, or transactions too recent for one of the two sources.
+      const differs = !paused && complete && expected !== null && moves.length !== expected;
+      if (differs) notes.push(`Explorers list ${moves.length} transactions and Blockchain.com ${expected}. The Blockchain.com history was used.`);
+      if (paused && !(await this.bci.available())) throw paused;
+      if (paused || differs) {
+        moves = [];
+        complete = false;
+        for (let offset = 0; offset < 3 * BCI_PAGE; offset += BCI_PAGE) {
+          const r = await this.multiaddr([address], offset);
+          moves.push(...r.txs.map((t) => bciMove(t, address)));
+          complete = moves.length >= r.addresses[0].n_tx;
+          if (complete || !r.txs.length || done()) break;
+        }
       }
     }
     moves.sort((a, b) => b.time.getTime() - a.time.getTime());
-    const reconciled = complete && moves.reduce((s, m) => s + m.amount, 0n) === current.balance;
+    const reconciled = complete && adds();
     if (!complete) notes.push(`Only the latest ${moves.length} transactions were read.`);
     else if (!reconciled) notes.push("The listed transactions do not add up to the reported balance.");
     return {
@@ -149,6 +178,17 @@ export class BitcoinAdapter implements ChainAdapter {
 
 /** Early miner rewards pay to a bare public key. Its address is the usual hash of that key. */
 const ownerOf = (o: Output | null) => o?.scriptpubkey_address ?? (o?.scriptpubkey_type === "p2pk" && o.scriptpubkey ? p2pkAddress(o.scriptpubkey) : undefined);
+
+const touches = (t: BciTx, address: string) => t.inputs.some((i) => i.prev_out?.addr === address) || t.out.some((o) => o.addr === address);
+
+function bciMove(t: BciTx, address: string): Movement {
+  const sum = (xs: ({ addr?: string; value: number } | null | undefined)[]) => xs.reduce((s, x) => (x?.addr === address ? s + BigInt(x.value) : s), 0n);
+  const spends = t.inputs.some((i) => i.prev_out?.addr === address);
+  return {
+    hash: t.hash, height: t.block_height ?? null, time: new Date(t.time * 1000), direction: spends ? "OUT" : "IN",
+    amount: sum(t.out) - sum(t.inputs.map((i) => i.prev_out)),
+  };
+}
 
 function esploraMove(t: EsploraTx, address: string): Movement {
   const spent = t.vin.flatMap((i) => (i.prevout?.scriptpubkey_address === address ? [i.prevout] : []));

@@ -27,7 +27,7 @@ Phases 4 (six more networks), 5 (security intelligence) and 6 (Recovery Lab) are
 
 Settings and keys: `~/dormantwallet-data/app.env` (readable only by its owner). Variables are explained in `.env.example`.
 
-- Deploy: commit, then `bash deploy/deploy-studio.sh`. With `SKIP_WEB=1`, workers only.
+- Deploy: commit, then `bash deploy/deploy-studio.sh`.
 - Tests: `npm test` (no network or database). `bash deploy/test-integration-studio.sh` runs everything against `dormantwallet_test`.
 - User or password: `DW_PASSWORD=... npx tsx scripts/set-user.ts <user> ADMIN|VIEWER`. Closes that user's sessions.
 - Logs: `journalctl -u dormantwallet-worker -f`.

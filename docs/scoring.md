@@ -27,7 +27,7 @@ An unknown component is left out and the rest is scaled to 100. Nothing is guess
 - **Low**: the last spend could not be dated.
 
 ## How dates are obtained
-- **Bitcoin**: transaction lists from two kinds of explorer. If they disagree (coins paid to a bare public key), the Blockchain.com history is used.
+- **Bitcoin**: transaction lists. Wallets with up to 50 transactions are read in groups from Blockchain.com and accepted only when the count and the sum match the balance. The rest come from two Esplora explorers. If the sources disagree (coins paid to a bare public key), the Blockchain.com history is used.
 - **Ethereum**: from the state of the account at past blocks. The count of sent transactions never goes down, and while it stays the same the balance can only grow, so a binary search finds first use, last spend and last change. In bulk this is precise to about a day and never earlier than the real event, so inactivity is not overstated. "Verify now" locates the exact block.
 
 ## Limits

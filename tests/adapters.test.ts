@@ -28,17 +28,45 @@ describe("Bitcoin adapter", () => {
     const [b] = await new BitcoinAdapter(bci, [[ex, "http://x"]]).blocks([7]);
     expect(b.participants.map((p) => p.address)).toEqual(["P", "Q"]);
   });
+  const paused = () => { const c = off("bci"); c.up = false; return c; };
   it("treats change as part of a spend and reconciles with the balance", async () => {
     const ex = new FakeClient("ex", () => [tx("spend", T + 100, [[ME, 100]], [["Z", 60], [ME, 30]]), tx("in", T, [["Z", 100]], [[ME, 100]])]);
-    const h = await new BitcoinAdapter(off("bci"), [[ex, "http://x"]]).history(ME, { balance: 30n, totalReceived: 130n, txCount: 2 });
+    const h = await new BitcoinAdapter(paused(), [[ex, "http://x"]]).history(ME, { balance: 30n, totalReceived: 130n, txCount: 2 });
     expect(h).toMatchObject({ complete: true, reconciled: true, neverSpent: false });
     expect(h.movements.map((m) => [m.direction, m.amount])).toEqual([["OUT", -70n], ["IN", 100n]]);
     expect(h.lastIncomingAt).toEqual(new Date(T * 1000));
     expect(h.lastOutgoingAt).toEqual(new Date((T + 100) * 1000));
   });
+  const bciTx = (hash: string, time: number, ins: [string, number][], outs: [string, number][]) => ({ hash, time, block_height: 9, inputs: ins.map(([addr, value]) => ({ prev_out: { addr, value } })), out: outs.map(([addr, value]) => ({ addr, value })) });
+  it("reads several small wallets in one request, each with its own amounts", async () => {
+    const bci = new FakeClient("bci", () => ({ addresses: [], txs: [bciTx("2", T + 9, [["A", 10]], [["B", 6], ["A", 3]]), bciTx("1", T, [["Z", 10]], [["A", 10]])] }));
+    const a = new BitcoinAdapter(bci, [[off("ex"), "http://x"]]);
+    const [x, y] = await Promise.all([a.history("A", { balance: 3n, totalReceived: 13n, txCount: 2 }), a.history("B", { balance: 6n, totalReceived: 6n, txCount: 1 })]);
+    expect(bci.calls).toHaveLength(1);
+    expect(x).toMatchObject({ complete: true, reconciled: true, neverSpent: false, lastOutgoingAt: new Date((T + 9) * 1000), lastIncomingAt: new Date(T * 1000) });
+    expect(x.movements.map((m) => m.amount)).toEqual([-7n, 10n]);
+    expect(y).toMatchObject({ complete: true, reconciled: true, neverSpent: true, lastOutgoingAt: null });
+  });
+  it("does not trust a shared answer that misses something", async () => {
+    const ex = new FakeClient("ex", () => [tx("in", T, [["Z", 5]], [[ME, 5]])]);
+    const bci = new FakeClient("bci", () => ({ addresses: [], txs: [] }));
+    const h = await new BitcoinAdapter(bci, [[ex, "http://x"]]).history(ME, { balance: 5n, totalReceived: 5n, txCount: 1 });
+    expect(ex.calls).toHaveLength(1);
+    expect(h).toMatchObject({ complete: true, reconciled: true });
+  });
+  it("reads busy wallets from Blockchain.com while the explorers rest", async () => {
+    const ex = off("ex");
+    ex.up = false;
+    const all = Array.from({ length: 120 }, (_, i) => bciTx(`t${i}`, T - i, [["Z", 1]], [[ME, 1]]));
+    const bci = new FakeClient("bci", (u) => { const o = Number(u.split("offset=")[1] ?? 0); return { addresses: [{ n_tx: 120 }], txs: all.slice(o, o + 100) }; });
+    const a = new BitcoinAdapter(bci, [[ex, "http://x"]]);
+    expect(await a.history(ME, { balance: 120n, totalReceived: 121n, txCount: 120 })).toMatchObject({ complete: true, reconciled: true });
+    bci.up = false;
+    await expect(a.history(ME, { balance: 120n, totalReceived: 121n, txCount: 120 })).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
   it("uses the second history when early miner coins are missing from the explorer", async () => {
-    const bci = new FakeClient("bci", () => ({ addresses: [{ n_tx: 1 }], txs: [{ hash: "cb", time: T, block_height: 9, result: 5_000_000_000, inputs: [{ prev_out: null }], out: [] }] }));
-    const h = await new BitcoinAdapter(bci, [[new FakeClient("ex", () => []), "http://x"]]).history(ME, { balance: 5_000_000_000n, totalReceived: 5_000_000_000n, txCount: 1 });
+    const bci = new FakeClient("bci", () => ({ addresses: [{ n_tx: 60 }], txs: Array.from({ length: 60 }, (_, i) => bciTx(`cb${i}`, T + i, [], [[ME, 5_000_000_000]])) }));
+    const h = await new BitcoinAdapter(bci, [[new FakeClient("ex", () => []), "http://x"]]).history(ME, { balance: 300_000_000_000n, totalReceived: 300_000_000_000n, txCount: 60 });
     expect(h).toMatchObject({ complete: true, reconciled: true, neverSpent: true, lastOutgoingAt: null });
     expect(h.notes[0]).toContain("Blockchain.com");
   });
@@ -77,7 +105,7 @@ function node(events: Event[], opt: { code?: string; top?: number; tokens?: Reco
     return { id, result: answers[method]() };
   }));
 }
-const eth = (n: FakeClient) => new EthereumAdapter([[n, "http://n"]], [[n, "http://n"]]);
+const eth = (n: FakeClient) => new EthereumAdapter([[n, "http://n"]], [[n, "http://n"]], 0);
 const t = (h: number) => new Date(h * 10_000);
 const now = (balance: bigint, txCount: number) => ({ balance, totalReceived: null, txCount });
 
@@ -149,6 +177,6 @@ describe("Ethereum adapter", () => {
     const pruned = new FakeClient("p", (_u, b) => (b as Req[]).map((r) => ({ id: r.id, error: { message: "pruned history unavailable" } })));
     const good = node([{ h: 5, nonce: 0, balance: 1n }]);
     const pool: [FakeClient, string][] = [[pruned, "http://p"], [good, "http://g"]];
-    expect((await new EthereumAdapter(pool, pool).history(EME, now(1n, 0), true)).firstActivityAt).toEqual(t(5));
+    expect((await new EthereumAdapter(pool, pool, 0).history(EME, now(1n, 0), true)).firstActivityAt).toEqual(t(5));
   });
 });
