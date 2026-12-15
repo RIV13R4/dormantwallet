@@ -6,7 +6,7 @@ export function Panel({ title, aside, children, className = "", flush }: { title
   return (
     <section className={`panel min-w-0 ${className}`}>
       {title && <header className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-2"><h2 className="text-[15px] font-semibold">{title}</h2>{aside && <div className="text-xs text-mute">{aside}</div>}</header>}
-      <div className={flush ? "overflow-x-auto" : `px-4 pb-4 ${title ? "pt-1" : "pt-4"}`}>{children}</div>
+      <div className={flush ? "relative overflow-x-auto" : `px-4 pb-4 ${title ? "pt-1" : "pt-4"}`}>{children}</div>
     </section>
   );
 }
