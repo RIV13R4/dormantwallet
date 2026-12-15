@@ -37,7 +37,7 @@ describe("Bitcoin adapter", () => {
     expect(h.lastOutgoingAt).toEqual(new Date((T + 100) * 1000));
   });
   it("uses the second history when early miner coins are missing from the explorer", async () => {
-    const bci = new FakeClient("bci", () => ({ n_tx: 1, txs: [{ hash: "cb", time: T, block_height: 9, result: 5_000_000_000, inputs: [{ prev_out: null }], out: [] }] }));
+    const bci = new FakeClient("bci", () => ({ addresses: [{ n_tx: 1 }], txs: [{ hash: "cb", time: T, block_height: 9, result: 5_000_000_000, inputs: [{ prev_out: null }], out: [] }] }));
     const h = await new BitcoinAdapter(bci, [[new FakeClient("ex", () => []), "http://x"]]).history(ME, { balance: 5_000_000_000n, totalReceived: 5_000_000_000n, txCount: 1 });
     expect(h).toMatchObject({ complete: true, reconciled: true, neverSpent: true, lastOutgoingAt: null });
     expect(h.notes[0]).toContain("Blockchain.com");

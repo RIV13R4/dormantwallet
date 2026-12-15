@@ -1,6 +1,6 @@
 /** Provider records created by the seed. Intervals are deliberately gentle: these are free public services. */
 export const PROVIDERS: { key: string; name: string; purpose: string; minIntervalMs: number; dailyQuota: number | null; limitations: string }[] = [
-  { key: "blockchain-info", name: "Blockchain.com Explorer", purpose: "Bitcoin batch balances and large blocks", minIntervalMs: 6000, dailyQuota: 40_000,
+  { key: "blockchain-info", name: "Blockchain.com Explorer", purpose: "Bitcoin batch balances and large blocks", minIntervalMs: 3000, dailyQuota: 40_000,
     limitations: "Full history since 2009. No key. Asks for low request rates and may pause us. Early pay-to-public-key coins are merged into the matching 1... address, unlike other explorers." },
   { key: "mempool-space", name: "mempool.space", purpose: "Bitcoin address history and small blocks", minIntervalMs: 1400, dailyQuota: 60_000,
     limitations: "Full history. Undisclosed rate limits. Does not list pay-to-public-key outputs under an address." },

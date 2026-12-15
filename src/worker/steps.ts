@@ -127,7 +127,8 @@ export async function analysisStep(net: BlockchainNetwork, adapter = adapterFor(
     const batch = await db.$queryRaw<{ id: bigint }[]>`
       SELECT "id" FROM "Wallet" WHERE "networkId" = ${net.id} AND "historyCheckedAt" IS NULL AND "balanceCheckedAt" IS NOT NULL AND "kind" <> 'CONTRACT' AND "historyAttempts" < 5
         AND ("valueEur" >= ${settings.minBalanceEur} OR "classification" <> 'UNASSESSED')
-      ORDER BY "historyAttempts", "valueEur" DESC LIMIT 6`;
+      -- Wallets that just moved first, then the ones not seen for longest: the likeliest to be dormant.
+      ORDER BY "historyAttempts", ("classification" = 'UNASSESSED'), "seenLastAt" LIMIT 12`;
     if (!batch.length) break;
     const results = await Promise.allSettled(batch.map((w) => analyseOne(net, adapter, w.id, settings)));
     const down = results.find((r) => r.status === "rejected");

@@ -122,12 +122,14 @@ export class BitcoinAdapter implements ChainAdapter {
       moves = [];
       complete = false;
       for (let offset = 0; offset < 200; offset += 50) {
-        const r = await this.bci.get<{ n_tx: number; txs: BciTx[] }>(`${BCI}/rawaddr/${address}?limit=50&offset=${offset}`);
+        // Not /rawaddr: that endpoint refuses nearly every request without a key.
+        const r = await this.bci.get<{ addresses: { n_tx: number }[]; txs: BciTx[] }>(`${BCI}/multiaddr?active=${address}&n=50&offset=${offset}`);
+        const listed = r.addresses[0].n_tx;
         moves.push(...r.txs.map((t) => ({
           hash: t.hash, height: t.block_height ?? null, time: new Date(t.time * 1000), amount: BigInt(t.result ?? 0),
           direction: t.inputs.some((i) => i.prev_out?.addr === address) ? "OUT" as const : "IN" as const,
         })));
-        if (moves.length >= r.n_tx || !r.txs.length) { complete = moves.length >= r.n_tx; break; }
+        if (moves.length >= listed || !r.txs.length) { complete = moves.length >= listed; break; }
         if (done()) break;
       }
     }
