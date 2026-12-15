@@ -6,13 +6,15 @@ import { flushProviders, ProviderUnavailable } from "../server/providers/client"
 import { queue, WORKER_NAMES, WORKERS, type JobData, type WorkerName } from "../server/queues";
 import { redis } from "../server/redis";
 import { exclusive, stop } from "./context";
+import { exposureStep, vulnerabilityStep } from "./intelligence";
+import { reactivationStep } from "./reactivation";
 import * as steps from "./steps";
 
-const PER_NETWORK = { discovery: steps.discoveryStep, indexer: steps.indexerStep, balance: steps.balanceStep, analysis: steps.analysisStep };
+const PER_NETWORK = { discovery: steps.discoveryStep, indexer: steps.indexerStep, balance: steps.balanceStep, analysis: steps.analysisStep, reactivation: reactivationStep };
+const GLOBAL = { price: () => steps.priceStep(), dormancy: () => steps.dormancyStep(), vulnerability: vulnerabilityStep, exposure: exposureStep };
 
 async function run(name: WorkerName, data: JobData) {
-  if (name === "price") return exclusive(name, () => steps.priceStep());
-  if (name === "dormancy") return exclusive(name, () => steps.dormancyStep());
+  if (name in GLOBAL) return exclusive(name, GLOBAL[name as keyof typeof GLOBAL]);
   if (name === "analysis" && data.walletId) return steps.verifyOne(BigInt(data.walletId));
   const net = await db.blockchainNetwork.findUnique({ where: { key: data.network } });
   if (!net?.enabled || !net.implemented) return { skipped: "network is off" };

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NORMALIZERS } from "@/server/adapters/registry";
+import { normalizeAddress } from "@/server/adapters/registry";
 import { ApiError, audit, route } from "@/server/api";
 import { db } from "@/server/db";
 import { verifyWallet } from "@/server/queues";
@@ -11,7 +11,7 @@ export const GET = route(({ req }) => listWallets(walletQuery.parse(Object.fromE
 const body = z.object({ network: z.string().max(30), address: z.string().min(20).max(120) });
 export const POST = route(async ({ req, user, ip }) => {
   const b = body.parse(await req.json());
-  const address = NORMALIZERS[b.network]?.(b.address);
+  const address = normalizeAddress(b.network, b.address);
   if (!address) throw new ApiError(400, "BAD_ADDRESS", "That is not a valid address on this network.");
   const net = await db.blockchainNetwork.findUniqueOrThrow({ where: { key: b.network } });
   const key = { networkId: net.id, address };

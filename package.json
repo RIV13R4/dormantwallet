@@ -17,8 +17,14 @@
     "user:set": "tsx scripts/set-user.ts"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
     "@node-rs/argon2": "^2.2.2",
     "@prisma/client": "^6.19.3",
+    "@scure/base": "^2.5.1",
+    "@scure/bip32": "^2.5.0",
+    "@scure/bip39": "^2.5.0",
     "bullmq": "^5",
     "ioredis": "^5",
     "lucide-react": "^1.70.0",
@@ -36,10 +42,13 @@
     "@types/node": "^22",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9",
     "vitest": "^5.1.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../db";
-import { LABELS } from "../domain/labels";
+import { networkInfo } from "../../networks";
 import type { ScannedBlock } from "../adapters/types";
 
 type Net = { id: number; key: string };
@@ -45,7 +45,7 @@ export async function storeBlocks(net: Net, blocks: ScannedBlock[], opt: Options
       total += list.length;
       created += fresh;
     }
-    for (const [address, label] of Object.entries(LABELS[net.key] ?? {})) {
+    for (const [address, label] of Object.entries(networkInfo(net.key)?.labels ?? {})) {
       if (blocks.some((b) => b.participants.some((p) => p.address === address))) {
         await tx.wallet.updateMany({ where: { networkId: net.id, address }, data: { label } });
       }

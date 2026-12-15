@@ -5,7 +5,7 @@ import { log } from "../server/log";
 import { adapterFor } from "../server/adapters/registry";
 import type { ChainAdapter } from "../server/adapters/types";
 import { assess, METHOD_VERSION } from "../server/domain/dormancy";
-import { ETH_TOKENS } from "../server/domain/tokens";
+import { networkInfo } from "../networks";
 import { countHeights, passPlan } from "../server/domain/passes";
 import { ProviderClient, ProviderUnavailable } from "../server/providers/client";
 import { latestPrice, storeBlocks } from "../server/services/store";
@@ -29,6 +29,7 @@ async function refreshTip(net: BlockchainNetwork, adapter: ChainAdapter) {
 export async function discoveryStep(net: BlockchainNetwork, adapter = adapterFor(net.key)): Promise<Result> {
   const settings = await getSettings();
   const last = (await refreshTip(net, adapter)) - adapter.confirmations;
+  if (!networkInfo(net.key)?.followsBlocks) return { tip: last, skipped: "wallets are rechecked instead" };
   if (!settings.followChain) return { tip: last, skipped: "following is off" };
   // First run starts at the tip. The past belongs to the historical indexer.
   let next = net.followHeight ?? last;
@@ -200,7 +201,8 @@ export async function priceStep(): Promise<Result> {
   const key = env().COINGECKO_API_KEY;
   coingecko ??= new ProviderClient("coingecko", key ? { "x-cg-demo-api-key": key } : {});
   const nets = await db.blockchainNetwork.findMany({ where: { implemented: true } });
-  const r = await coingecko.get<Record<string, { eur: number; usd: number }>>(`https://api.coingecko.com/api/v3/simple/price?ids=${[...nets, ...ETH_TOKENS].map((n) => n.priceId).join(",")}&vs_currencies=eur,usd&precision=full`);
+  const ids = new Set(nets.flatMap((n) => [n.priceId, ...(networkInfo(n.key)?.tokens ?? []).map((t) => t.priceId)]));
+  const r = await coingecko.get<Record<string, { eur: number; usd: number }>>(`https://api.coingecko.com/api/v3/simple/price?ids=${[...ids].join(",")}&vs_currencies=eur,usd&precision=full`);
   let revalued = 0;
   for (const n of nets) {
     const p = r[n.priceId];
@@ -218,11 +220,10 @@ export async function priceStep(): Promise<Result> {
       WHERE "networkId" = ${n.id} AND "balance" > 0`;
     await db.setting.upsert({ where: { key: `valued:${n.key}` }, create: { key: `valued:${n.key}`, value: p.eur }, update: { value: p.eur } });
   }
-  const eth = nets.find((n) => n.key === "ethereum");
-  for (const { priceId, contract, ...t } of eth ? ETH_TOKENS : []) {
+  for (const n of nets) for (const { priceId, contract, ...t } of networkInfo(n.key)?.tokens ?? []) {
     const p = r[priceId];
     const data = { ...t, ...(p?.eur > 0 && p?.usd > 0 && { priceEur: String(p.eur), priceUsd: String(p.usd), pricedAt: new Date() }) };
-    const key = { networkId: eth!.id, contract };
+    const key = { networkId: n.id, contract };
     await db.token.upsert({ where: { networkId_contract: key }, create: { ...key, ...data }, update: data });
   }
   return { networks: nets.length, revalued };

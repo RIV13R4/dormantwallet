@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { WalletTable } from "@/components/wallet-table";
 import { CLASS_NAME, int, money } from "@/lib/format";
-import { ETH_TOKENS } from "@/server/domain/tokens";
+import { NETWORKS } from "@/networks";
 import { CLASSES, listWallets, walletQuery } from "@/server/services/wallets";
 import { getSettings } from "@/server/settings";
 
+const BUILT = NETWORKS.filter((n) => n.implemented);
+const TOKENS = [...new Set(BUILT.flatMap((n) => n.tokens.map((t) => t.symbol)))];
 export type Search = Promise<Record<string, string | string[] | undefined>>;
 
 /** Filter form (plain GET, so every view has its own address), results and pages. */
@@ -26,7 +28,7 @@ export async function WalletBrowser({ path, search, fixed = {} }: { path: string
       <form key={link({})} action={path} className="panel mb-4 p-4">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
           <label className="col-span-2"><span className="lbl">Address, or how it starts</span><input name="q" defaultValue={val("q")} className="field font-mono" spellCheck={false} autoComplete="off" /></label>
-          <Select k="network" label="Network" options={[["", "All"], ["bitcoin", "Bitcoin"], ["ethereum", "Ethereum"]]} />
+          <Select k="network" label="Network" options={[["", "All"], ...BUILT.map((n): [string, string] => [n.key, n.name])]} />
           <Select k="basis" label="Measure by" options={[["spend", "Last spend"], ["any", "Any movement"]]} />
           {!fixed.class && <Select k="class" label="Class" options={[["", "All"], ...CLASSES.map((c): [string, string] => [c, CLASS_NAME[c]])]} />}
           <Field k="minYears" label="Inactive for (years)" />
@@ -38,7 +40,7 @@ export async function WalletBrowser({ path, search, fixed = {} }: { path: string
             <Select k="status" label="Show" options={[["assessed", "Analysed wallets"], ["funded", "Any with a balance"], ["all", "Every address"]]} />
             <Field k="minTx" label="Minimum transactions" /><Field k="maxTx" label="Maximum transactions" /><Field k="minScore" label="Minimum score" />
             <Select k="confidence" label="Confidence" options={[["", "Any"], ["HIGH", "High"], ["MEDIUM,HIGH", "Medium or high"]]} />
-            <Select k="token" label="Holds token" options={[["", "Any"], ...ETH_TOKENS.map((t): [string, string] => [t.symbol, t.symbol])]} />
+            <Select k="token" label="Holds token" options={[["", "Any"], ...TOKENS.map((t): [string, string] => [t, t])]} />
             <Field k="firstBefore" label="First used before" type="date" /><Field k="incomingBefore" label="Last receipt before" type="date" /><Field k="outgoingBefore" label="Last spend before" type="date" />
             <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" name="neverSpent" value="1" defaultChecked={f.neverSpent} className="size-4 accent-[#b5f22b]" />Never spent</label>
             <label className="flex items-center gap-2 self-end pb-1.5"><input type="checkbox" name="special" value="1" defaultChecked={f.special} className="size-4 accent-[#b5f22b]" />Include burn addresses</label>

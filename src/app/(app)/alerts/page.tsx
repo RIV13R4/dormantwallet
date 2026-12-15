@@ -4,7 +4,7 @@ import { ClassTag, Empty, PageHead, Panel } from "@/components/ui";
 import { clip, money, stamp } from "@/lib/format";
 import { alerts } from "@/server/services/overview";
 export const metadata = { title: "Reactivation Alerts" };
-const TYPE = { REACTIVATED: "Reactivated", INCOMING: "Received", OUTGOING: "Spent", BALANCE_CHANGE: "Movement" };
+const TYPE = { REACTIVATED: "Reactivated", INCOMING: "Received", OUTGOING: "Spent", BALANCE_CHANGE: "Movement", TOKEN_MOVEMENT: "Tokens" };
 export default async function Page() {
   const items = await alerts(200);
   return (

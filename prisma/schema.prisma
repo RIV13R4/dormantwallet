@@ -250,7 +250,10 @@ model IntelligenceSource {
   key             String             @unique
   name            String
   url             String
+  /// What this source covers and how it is read.
+  note            String             @default("")
   lastSyncAt      DateTime?
+  lastError       String?
   vulnerabilities Vulnerability[]
   incidents       SecurityIncident[]
 }
@@ -265,11 +268,25 @@ model Vulnerability {
   affectedSoftware String
   affectedVersions String?
   severity         String?
+  /// CVSS base score as published, e.g. 7.5.
+  cvss             Decimal?               @db.Decimal(3, 1)
+  /// LIBRARY, WALLET_SOFTWARE, RANDOMNESS, BACKUP, NODE, HARDWARE, OTHER
+  category         String                 @default("OTHER")
   publishedAt      DateTime
+  modifiedAt       DateTime?
   evidenceUrl      String
+  /// Other published links about it.
+  references       String[]               @default([])
+  fixedIn          String?
+  /// Notes of the person who reviewed it. Synchronisation never overwrites status or notes.
+  reviewNote       String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @default(now()) @updatedAt
   confidence       Confidence             @default(MEDIUM)
   status           String                 @default("UNREVIEWED")
   assessments      WalletRiskAssessment[]
+
+  @@index([publishedAt(sort: Desc)])
 }
 
 /// Metadata about documented incidents. Leaked material itself must never be stored here.
@@ -283,9 +300,19 @@ model SecurityIncident {
   description    String
   impact         String?
   remediation    String?
+  /// BACKUP_EXPOSURE, DATABASE_LEAK, INSECURE_STORAGE, CUSTODY, WALLET_SOFTWARE, CLOUD_MISCONFIGURATION, OTHER
+  category       String                 @default("OTHER")
   publishedAt    DateTime
   sourceUrl      String
+  references     String[]               @default([])
+  confidence     Confidence             @default(MEDIUM)
+  status         String                 @default("UNREVIEWED")
+  reviewNote     String?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @default(now()) @updatedAt
   assessments    WalletRiskAssessment[]
+
+  @@index([publishedAt(sort: Desc)])
 }
 
 /// Only ever links a wallet to a stored, citable evidence record. Never written by a heuristic.
@@ -299,6 +326,8 @@ model WalletRiskAssessment {
   incident        SecurityIncident? @relation(fields: [incidentId], references: [id])
   evidenceUrl     String
   note            String
+  /// User who linked it. Assessments are only ever made by a person.
+  createdBy       String
   createdAt       DateTime          @default(now())
 
   @@index([walletId])
@@ -353,6 +382,7 @@ enum AlertType {
   INCOMING
   OUTGOING
   BALANCE_CHANGE
+  TOKEN_MOVEMENT
 }
 
 model Alert {

@@ -9,9 +9,9 @@ type BciTx = {
   out: { addr?: string; value: number }[];
 };
 type BciBlock = { hash: string; height: number; time: number; main_chain: boolean; tx: BciTx[] };
-type Head = { id: string; height: number; timestamp: number; tx_count: number };
-type Output = { scriptpubkey_address?: string; scriptpubkey_type?: string; scriptpubkey?: string; value: number };
-type EsploraTx = {
+export type Head = { id: string; height: number; timestamp: number; tx_count: number };
+export type Output = { scriptpubkey_address?: string; scriptpubkey_type?: string; scriptpubkey?: string; value: number };
+export type EsploraTx = {
   txid: string; status: { confirmed: boolean; block_height?: number; block_time?: number };
   vin: { prevout: Output | null }[];
   vout: Output[];
@@ -190,7 +190,7 @@ function bciMove(t: BciTx, address: string): Movement {
   };
 }
 
-function esploraMove(t: EsploraTx, address: string): Movement {
+export function esploraMove(t: EsploraTx, address: string): Movement {
   const spent = t.vin.flatMap((i) => (i.prevout?.scriptpubkey_address === address ? [i.prevout] : []));
   const sum = (xs: { value: number }[]) => xs.reduce((s, x) => s + BigInt(x.value), 0n);
   return {
@@ -201,8 +201,8 @@ function esploraMove(t: EsploraTx, address: string): Movement {
   };
 }
 
-type RawTx = { id: string; ins: (string | undefined)[]; outs: (string | undefined)[] };
-function collect(height: number, hash: string, time: number, source: string, txs: RawTx[]): ScannedBlock {
+export type RawTx = { id: string; ins: (string | undefined)[]; outs: (string | undefined)[] };
+export function collect(height: number, hash: string, time: number, source: string, txs: RawTx[]): ScannedBlock {
   const seen = new Map<string, string>();
   let unaddressed = 0;
   for (const t of txs) {

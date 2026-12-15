@@ -1,7 +1,7 @@
 import { ProviderUnavailable, type HttpClient } from "../providers/client";
 import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
-import { ETH_TOKENS } from "../domain/tokens";
+import { ethereum } from "../../networks/ethereum";
 import { decodeBalances, encodeBalances, MULTICALL } from "./multicall";
 import { gather, packs } from "./gather";
 import type { BalanceReading, ChainAdapter, HistoryReading, Movement, ScannedBlock } from "./types";
@@ -179,8 +179,8 @@ export class EthereumAdapter implements ChainAdapter {
 
   private async tokens(address: string) {
     const data = `0x70a08231${address.slice(2).padStart(64, "0")}`;
-    const r = (await this.call(this.nodes, ETH_TOKENS.map((t) => ({ method: "eth_call", params: [{ to: t.contract, data }, "latest"] })), true)) as string[];
-    return ETH_TOKENS.map((t, i) => ({ contract: t.contract, amount: BigInt(r[i].slice(0, 66)) }));
+    const r = (await this.call(this.nodes, ethereum.tokens.map((t) => ({ method: "eth_call", params: [{ to: t.contract, data }, "latest"] })), true)) as string[];
+    return ethereum.tokens.map((t, i) => ({ contract: t.contract, amount: BigInt(r[i].slice(0, 66)) }));
   }
 }
 

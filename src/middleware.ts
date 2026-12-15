@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 /** Content policy with a fresh nonce per page: only the application's own scripts can run. */
 export function middleware(req: NextRequest) {
+  // The Recovery Lab document brings its own, much stricter policy (see src/app/recovery-lab/route.ts).
+  if (req.nextUrl.pathname === "/recovery-lab") return NextResponse.next();
   const nonce = btoa(crypto.randomUUID());
   const csp = [
     "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'",

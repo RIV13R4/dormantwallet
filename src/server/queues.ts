@@ -7,7 +7,10 @@ export const WORKERS = {
   balance: { title: "Balance", purpose: "Reads and rechecks balances", everyMs: 5_000, perNetwork: true },
   analysis: { title: "Transaction analysis", purpose: "Reads the history of wallets above the minimum balance", everyMs: 5_000, perNetwork: true },
   dormancy: { title: "Dormancy", purpose: "Updates classes and scores as time passes", everyMs: 6 * 3_600_000, perNetwork: false },
+  reactivation: { title: "Reactivation", purpose: "Rechecks classified wallets on networks whose blocks are too many to read", everyMs: 60_000, perNetwork: true },
   price: { title: "Price", purpose: "Reads EUR and USD prices and revalues balances", everyMs: 10 * 60_000, perNetwork: false },
+  vulnerability: { title: "Vulnerability", purpose: "Updates the library of published wallet software vulnerabilities", everyMs: 6 * 3_600_000, perNetwork: false },
+  exposure: { title: "Exposure", purpose: "Updates the library of publicly documented incidents", everyMs: 12 * 3_600_000, perNetwork: false },
 } as const;
 export type WorkerName = keyof typeof WORKERS;
 export const WORKER_NAMES = Object.keys(WORKERS) as WorkerName[];

@@ -1,3 +1,5 @@
+import { NETWORKS } from "@/networks";
+
 /** Display only. Amounts arrive as text and are never used for calculations after this point. */
 const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
@@ -20,7 +22,4 @@ export const ago = (v: string | Date | null | undefined, now = Date.now()) => {
 export const clip = (a: string, head = 10, tail = 6) => (a.length > head + tail + 3 ? `${a.slice(0, head)}…${a.slice(-tail)}` : a);
 
 export const CLASS_NAME: Record<string, string> = { UNASSESSED: "Not assessed", ACTIVE: "Active", DORMANT: "Dormant", LONG_DORMANT: "Long dormant", DEEP_DORMANT: "Deep dormant", ANCIENT: "Ancient" };
-export const EXPLORER: Record<string, { tx: string; address: string }> = {
-  bitcoin: { tx: "https://mempool.space/tx/", address: "https://mempool.space/address/" },
-  ethereum: { tx: "https://eth.blockscout.com/tx/", address: "https://eth.blockscout.com/address/" },
-};
+export const EXPLORER: Record<string, { tx: string; address: string }> = Object.fromEntries(NETWORKS.map((n) => [n.key, n.explorer]));

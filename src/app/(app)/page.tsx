@@ -24,7 +24,8 @@ export default async function Overview() {
   const sum = (basis: string, classes: readonly string[]) => d.classes.filter((c) => c.basis === basis && classes.includes(c.cls)).reduce((n, c) => n + c.wallets, 0);
   const todo = Math.max(d.assessed, d.aboveMin - d.contracts);
   const year = new Date().getUTCFullYear();
-  const years = Array.from({ length: year - 2008 }, (_, i) => 2009 + i).map((y) => ({ year: y, ...Object.fromEntries(["bitcoin", "ethereum"].map((n) => [n, d.byYear.find((b) => b.year === y && b.network === n)?.wallets ?? 0])) }));
+  const charted = nets.filter((n) => d.byYear.some((b) => b.network === n.key)).map(({ key, name }) => ({ key, name }));
+  const years = Array.from({ length: year - 2008 }, (_, i) => 2009 + i).map((y) => ({ year: y, ...Object.fromEntries(charted.map(({ key: n }) => [n, d.byYear.find((b) => b.year === y && b.network === n)?.wallets ?? 0])) }));
   const since = (w: (typeof top)[number]) => (w.neverSpent ? w.firstActivityAt ?? w.seenFirstAt : w.lastOutgoingAt)!;
   const t = s.thresholds;
 
@@ -73,7 +74,7 @@ export default async function Overview() {
         </Panel>
 
         <Panel title="Year of the last spend" aside="Wallets above the minimum balance" className="xl:order-4 xl:col-span-7">
-          <YearColumns data={years as Record<string, number>[]} series={[{ key: "bitcoin", name: "Bitcoin" }, { key: "ethereum", name: "Ethereum" }]} />
+          <YearColumns data={years as Record<string, number>[]} series={charted} />
           <p className="text-xs text-mute">Or of the first receipt, for wallets that never spent. The oldest wallets are analysed first, so recent years are still under-represented.</p>
         </Panel>
         <Panel title="Dormancy classes" flush className="xl:order-5 xl:col-span-5">

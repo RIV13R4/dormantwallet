@@ -1,3 +1,4 @@
+import { NETWORKS } from "../../networks";
 import { db } from "../db";
 import { cachedJson, redis } from "../redis";
 import { getSettings } from "../settings";
@@ -71,7 +72,7 @@ export async function workers() {
   const runs = await Promise.all(WORKER_NAMES.map(async (name) => {
     const { title, purpose, perNetwork } = WORKERS[name];
     const counts = await queue(name).getJobCounts("active", "waiting", "failed");
-    const targets = perNetwork ? ["bitcoin", "ethereum"] : [null];
+    const targets = perNetwork ? NETWORKS.filter((n) => n.implemented).map((n) => n.key) : [null];
     const last = await Promise.all(targets.map(async (network) => {
       const h = await redis().hgetall(`dw:worker:${name}${network ? `:${network}` : ""}`);
       return { network, at: h.at ? new Date(Number(h.at)).toISOString() : null, ms: h.ms ? Number(h.ms) : null, ok: h.ok === "1", result: h.result ? (JSON.parse(h.result) as Record<string, string | number>) : null };
