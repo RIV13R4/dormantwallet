@@ -16,6 +16,7 @@ type Search = { lo: number; hi: number; test: (s: State) => boolean };
 const GENESIS_TIME = 1_438_269_973;
 /** Blocks in a day. Bulk analysis dates events on this grid: exact dating takes three times as many state reads. */
 const DAY = 7200;
+const STATES_PER_REQUEST = 25;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 /**
@@ -31,6 +32,7 @@ export class EthereumAdapter implements ChainAdapter {
   readonly confirmations = 12;
   readonly blockBatch = 10;
   readonly balanceBatch = 400;
+  readonly historyBatch = 30;
   readonly firstStep = 16_384;
   readonly blocksPerYear = 2_628_000;
 
@@ -101,16 +103,34 @@ export class EthereumAdapter implements ChainAdapter {
     return new Map(addresses.map((a, i) => [a, { balance: values[i], totalReceived: null, txCount: null }]));
   }
 
-  private async states(address: string, heights: number[]): Promise<Map<number, State>> {
-    const out = new Map<number, State>();
-    for (let i = 0; i < heights.length; i += 30) {
-      const part = heights.slice(i, i + 30);
-      const r = (await this.call(this.archives, part.flatMap((h) => [
-        { method: "eth_getTransactionCount", params: [address, hex(h)] }, { method: "eth_getBalance", params: [address, hex(h)] },
+  private waiting: { address: string; height: number; done: (s: State) => void; fail: (e: unknown) => void }[] = [];
+  private timer?: NodeJS.Timeout;
+
+  /** Reads of every wallet being analysed at this moment travel together in as few requests as possible. */
+  private stateAt(address: string, height: number): Promise<State> {
+    return new Promise((done, fail) => {
+      this.waiting.push({ address, height, done, fail });
+      this.timer ??= setTimeout(() => {
+        this.timer = undefined;
+        const all = this.waiting;
+        this.waiting = [];
+        for (let i = 0; i < all.length; i += STATES_PER_REQUEST) void this.readStates(all.slice(i, i + STATES_PER_REQUEST));
+      }, 40);
+    });
+  }
+
+  private async readStates(list: typeof this.waiting) {
+    try {
+      const r = (await this.call(this.archives, list.flatMap((x) => [
+        { method: "eth_getTransactionCount", params: [x.address, hex(x.height)] }, { method: "eth_getBalance", params: [x.address, hex(x.height)] },
       ]))) as string[];
-      part.forEach((h, k) => out.set(h, { nonce: Number(r[2 * k]), balance: BigInt(r[2 * k + 1]) }));
-    }
-    return out;
+      list.forEach((x, k) => x.done({ nonce: Number(r[2 * k]), balance: BigInt(r[2 * k + 1]) }));
+    } catch (e) { for (const x of list) x.fail(e); }
+  }
+
+  private async states(address: string, heights: number[]): Promise<Map<number, State>> {
+    const read = await Promise.all(heights.map((h) => this.stateAt(address, h)));
+    return new Map(heights.map((h, i) => [h, read[i]]));
   }
 
   /** First point of the grid where each test holds. All searches advance together and share requests. */

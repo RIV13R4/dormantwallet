@@ -14,7 +14,7 @@ const E8 = 100_000_000n;
 
 /** A tiny chain: block h pays address "w<h>" and "shared". */
 class Chain implements ChainAdapter {
-  key = "bitcoin"; confirmations = 0; blockBatch = 2; balanceBatch = 10; firstStep = 4; blocksPerYear = 0;
+  key = "bitcoin"; confirmations = 0; blockBatch = 2; balanceBatch = 10; historyBatch = 4; firstStep = 4; blocksPerYear = 0;
   top = 9; read: number[] = []; failAt = -1; down = false;
   funds = new Map<string, bigint>();
   hist: Partial<HistoryReading> = {};

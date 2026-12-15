@@ -37,6 +37,8 @@ export interface ChainAdapter {
   readonly confirmations: number;
   readonly blockBatch: number;
   readonly balanceBatch: number;
+  /** Wallets analysed at the same time. */
+  readonly historyBatch: number;
   /** Distance between sampled blocks on the first historical pass. A power of two, halved on later passes. */
   readonly firstStep: number;
   readonly blocksPerYear: number;
