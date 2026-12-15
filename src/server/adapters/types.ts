@@ -6,7 +6,8 @@ export type ScannedBlock = {
 /** txCount: every transaction on UTXO chains, only those SENT (the nonce) on account chains. */
 export type BalanceReading = { balance: bigint; totalReceived: bigint | null; txCount: number | null };
 export type Movement = { hash: string; height: number | null; time: Date; direction: "IN" | "OUT"; amount: bigint };
-export type TokenReading = { contract: string; symbol: string; name: string; decimals: number; amount: bigint; priceUsd: string };
+/** One per token in the list of the chain, zero included. */
+export type TokenReading = { contract: string; amount: bigint };
 export type HistoryReading = {
   kind: "ACCOUNT" | "CONTRACT";
   /** Newest first, as many as were loaded. */
@@ -15,8 +16,9 @@ export type HistoryReading = {
   lastIncomingAt: Date | null;
   lastOutgoingAt: Date | null;
   neverSpent: boolean | null;
+  /** The dates above take the whole life of the address into account, not a part of it. */
   complete: boolean;
-  /** The loaded movements add up exactly to the current balance. */
+  /** The history agrees exactly with the current balance. */
   reconciled: boolean;
   notes: string[];
   tokens?: TokenReading[];

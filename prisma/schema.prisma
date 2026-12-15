@@ -134,7 +134,10 @@ model Wallet {
   historyCheckedAt DateTime?
   historyAttempts  Int                   @default(0)
   historyError     String?
+  /// By the last movement of any kind.
   classification   WalletClass           @default(UNASSESSED)
+  /// By the last spend, or by the first receipt when it never spent. Not affected by dust from strangers.
+  spendClass       WalletClass           @default(UNASSESSED)
   score            Int?
   confidence       Confidence            @default(NONE)
   confidenceNote   String?
@@ -148,6 +151,7 @@ model Wallet {
   @@unique([networkId, address])
   @@index([valueEur(sort: Desc), id])
   @@index([classification, valueEur(sort: Desc)])
+  @@index([spendClass, valueEur(sort: Desc)])
   @@index([lastActivityAt])
   @@index([lastOutgoingAt])
   @@index([discoveredAt])
@@ -175,6 +179,7 @@ model Token {
   symbol    String
   name      String
   decimals  Int
+  priceEur  Decimal?          @db.Decimal(38, 18)
   priceUsd  Decimal?          @db.Decimal(38, 18)
   pricedAt  DateTime?
   balances  WalletBalance[]

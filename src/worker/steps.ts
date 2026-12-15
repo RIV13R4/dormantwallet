@@ -5,6 +5,7 @@ import { log } from "../server/log";
 import { adapterFor } from "../server/adapters/registry";
 import type { ChainAdapter } from "../server/adapters/types";
 import { assess, METHOD_VERSION } from "../server/domain/dormancy";
+import { ETH_TOKENS } from "../server/domain/tokens";
 import { countHeights, passPlan } from "../server/domain/passes";
 import { ProviderClient, ProviderUnavailable } from "../server/providers/client";
 import { latestPrice, storeBlocks } from "../server/services/store";
@@ -175,10 +176,10 @@ export async function dormancyStep(now = new Date()): Promise<Result> {
     reviewed += rows.length;
     for (const w of rows) {
       const r = assess(w, now, thresholds);
-      if (r.score === null || (r.score === w.score && r.classification === w.classification)) continue;
+      if (r.score === null || (r.score === w.score && r.classification === w.classification && r.spendClass === w.spendClass)) continue;
       changed++;
       await db.$transaction([
-        db.wallet.update({ where: { id: w.id }, data: { score: r.score, classification: r.classification } }),
+        db.wallet.update({ where: { id: w.id }, data: { score: r.score, classification: r.classification, spendClass: r.spendClass } }),
         db.walletDormancyScore.create({ data: { walletId: w.id, score: r.score, classification: r.classification, components: r.components, methodVersion: METHOD_VERSION } }),
       ]);
     }
@@ -190,7 +191,7 @@ export async function priceStep(): Promise<Result> {
   const key = env().COINGECKO_API_KEY;
   coingecko ??= new ProviderClient("coingecko", key ? { "x-cg-demo-api-key": key } : {});
   const nets = await db.blockchainNetwork.findMany({ where: { implemented: true } });
-  const r = await coingecko.get<Record<string, { eur: number; usd: number }>>(`https://api.coingecko.com/api/v3/simple/price?ids=${nets.map((n) => n.priceId).join(",")}&vs_currencies=eur,usd&precision=8`);
+  const r = await coingecko.get<Record<string, { eur: number; usd: number }>>(`https://api.coingecko.com/api/v3/simple/price?ids=${[...nets, ...ETH_TOKENS].map((n) => n.priceId).join(",")}&vs_currencies=eur,usd&precision=full`);
   let revalued = 0;
   for (const n of nets) {
     const p = r[n.priceId];
@@ -207,6 +208,13 @@ export async function priceStep(): Promise<Result> {
       UPDATE "Wallet" SET "valueEur" = trunc("balance" * ${String(p.eur)}::text::numeric / power(10::numeric, ${n.decimals}::int), 2), "valueUsd" = trunc("balance" * ${String(p.usd)}::text::numeric / power(10::numeric, ${n.decimals}::int), 2)
       WHERE "networkId" = ${n.id} AND "balance" > 0`;
     await db.setting.upsert({ where: { key: `valued:${n.key}` }, create: { key: `valued:${n.key}`, value: p.eur }, update: { value: p.eur } });
+  }
+  const eth = nets.find((n) => n.key === "ethereum");
+  for (const { priceId, contract, ...t } of eth ? ETH_TOKENS : []) {
+    const p = r[priceId];
+    const data = { ...t, ...(p?.eur > 0 && p?.usd > 0 && { priceEur: String(p.eur), priceUsd: String(p.usd), pricedAt: new Date() }) };
+    const key = { networkId: eth!.id, contract };
+    await db.token.upsert({ where: { networkId_contract: key }, create: { ...key, ...data }, update: data });
   }
   return { networks: nets.length, revalued };
 }

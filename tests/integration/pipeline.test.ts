@@ -122,7 +122,7 @@ describe("balances, classification and alerts", () => {
     await steps.balanceStep(net, c);
     await steps.analysisStep(net, c);
     expect(await db.alert.findMany()).toMatchObject([{ type: "REACTIVATED" }]);
-    expect(await wallet("w1")).toMatchObject({ classification: "ACTIVE" });
+    expect(await wallet("w1")).toMatchObject({ classification: "ACTIVE", spendClass: "ACTIVE" });
     expect((await fresh()).followHeight).toBe(101);
   });
   it("says that a receipt does not prove the owner is back", async () => {

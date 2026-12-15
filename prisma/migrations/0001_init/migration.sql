@@ -111,6 +111,7 @@ CREATE TABLE "Wallet" (
     "historyAttempts" INTEGER NOT NULL DEFAULT 0,
     "historyError" TEXT,
     "classification" "WalletClass" NOT NULL DEFAULT 'UNASSESSED',
+    "spendClass" "WalletClass" NOT NULL DEFAULT 'UNASSESSED',
     "score" INTEGER,
     "confidence" "Confidence" NOT NULL DEFAULT 'NONE',
     "confidenceNote" TEXT,
@@ -138,6 +139,7 @@ CREATE TABLE "Token" (
     "symbol" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "decimals" INTEGER NOT NULL,
+    "priceEur" DECIMAL(38,18),
     "priceUsd" DECIMAL(38,18),
     "pricedAt" TIMESTAMP(3),
 
@@ -368,6 +370,9 @@ CREATE INDEX "Wallet_valueEur_id_idx" ON "Wallet"("valueEur" DESC, "id");
 CREATE INDEX "Wallet_classification_valueEur_idx" ON "Wallet"("classification", "valueEur" DESC);
 
 -- CreateIndex
+CREATE INDEX "Wallet_spendClass_valueEur_idx" ON "Wallet"("spendClass", "valueEur" DESC);
+
+-- CreateIndex
 CREATE INDEX "Wallet_lastActivityAt_idx" ON "Wallet"("lastActivityAt");
 
 -- CreateIndex
@@ -489,7 +494,6 @@ ALTER TABLE "ProviderUsage" ADD CONSTRAINT "ProviderUsage_providerId_fkey" FOREI
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
 
 -- Timestamps are stored without a zone and always mean UTC.
 ALTER ROLE CURRENT_USER SET timezone = 'UTC';

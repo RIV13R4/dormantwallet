@@ -2,7 +2,7 @@ import { Worker, type Job } from "bullmq";
 import { db } from "../server/db";
 import { env } from "../server/env";
 import { log } from "../server/log";
-import { flushProviders } from "../server/providers/client";
+import { flushProviders, ProviderUnavailable } from "../server/providers/client";
 import { queue, WORKER_NAMES, WORKERS, type JobData, type WorkerName } from "../server/queues";
 import { redis } from "../server/redis";
 import { exclusive, stop } from "./context";
@@ -28,6 +28,12 @@ async function handle(name: WorkerName, job: Job<JobData>) {
     return result;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (e instanceof ProviderUnavailable) {
+      // Expected with free sources. The checkpoint is safe and the next run continues.
+      const result = { waiting: error.slice(0, 300) };
+      await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
+      return result;
+    }
     await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 0, result: JSON.stringify({ error: error.slice(0, 300) }) });
     log.error({ worker: name, ...job.data, error }, "run failed");
     throw e;

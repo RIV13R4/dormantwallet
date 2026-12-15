@@ -38,14 +38,15 @@ describe("dormancy", () => {
     expect(classify(ago(10), now)).toBe("ANCIENT");
     expect(classify(ago(3), now, { dormant: 2, long: 4, deep: 6, ancient: 8 })).toBe("DORMANT");
   });
-  const base = { firstActivityAt: ago(12), lastActivityAt: ago(11), lastIncomingAt: ago(11), lastOutgoingAt: ago(11), neverSpent: false, txCount: 3 };
+  const base = { firstActivityAt: ago(12), lastActivityAt: ago(11), lastIncomingAt: ago(11), lastOutgoingAt: ago(11), neverSpent: false, txCount: 3, seenFirstAt: ago(11) };
   it("scores long silence near 100 and recent use near 0", () => {
     expect(assess(base, now).score).toBeGreaterThanOrEqual(95);
     expect(assess({ ...base, lastActivityAt: ago(0), lastIncomingAt: ago(0), lastOutgoingAt: ago(0), txCount: 5000 }, now).score).toBeLessThanOrEqual(2);
   });
   it("does not treat receiving as spending", () => {
     const dusted = assess({ ...base, lastActivityAt: ago(0.1), lastIncomingAt: ago(0.1) }, now);
-    expect(dusted.classification).toBe("ACTIVE");
+    expect(dusted).toMatchObject({ classification: "ACTIVE", spendClass: "ANCIENT" });
+    expect(dusted.score).toBeGreaterThan(55);
     expect(dusted.components.find((c) => c.key === "spending")!.value).toBe(1);
   });
   it("leaves an unknown last spend unknown instead of guessing", () => {

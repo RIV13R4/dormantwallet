@@ -7,7 +7,7 @@ const schema = z.object({
   APP_ORIGIN: z.string().url(),
   WORKERS: z.string().optional().default(""),
   ETH_RPC_URL: z.preprocess(blank, z.string().url().optional()),
-  ETH_ARCHIVE_RPC_URL: z.preprocess(blank, z.string().url().optional()),
+  ETH_RPC_IS_ARCHIVE: z.preprocess((v) => v === "1" || v === "true", z.boolean()),
   COINGECKO_API_KEY: z.preprocess(blank, z.string().optional()),
 });
 let cached: z.infer<typeof schema> | undefined;

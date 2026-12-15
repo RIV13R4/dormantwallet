@@ -7,17 +7,23 @@ import type { ChainAdapter } from "./types";
 
 let adapters: Map<string, ChainAdapter> | undefined;
 
+function ethereum() {
+  const blast: [ProviderClient, string] = [new ProviderClient("eth-blast"), "https://eth-mainnet.public.blastapi.io"];
+  const own = env().ETH_RPC_URL;
+  const mine: [ProviderClient, string][] = own ? [[new ProviderClient("eth-own"), own]] : [];
+  return new EthereumAdapter(
+    [...mine, [new ProviderClient("eth-publicnode"), "https://ethereum-rpc.publicnode.com"], blast],
+    [...(env().ETH_RPC_IS_ARCHIVE ? mine : []), blast, [new ProviderClient("eth-mevblocker"), "https://rpc.mevblocker.io"]],
+  );
+}
+
 function build(): Map<string, ChainAdapter> {
   const list: ChainAdapter[] = [
     new BitcoinAdapter(new ProviderClient("blockchain-info"), [
       [new ProviderClient("mempool-space"), "https://mempool.space/api"],
       [new ProviderClient("blockstream"), "https://blockstream.info/api"],
     ]),
-    new EthereumAdapter(
-      { client: new ProviderClient("eth-rpc"), url: env().ETH_RPC_URL ?? "https://ethereum-rpc.publicnode.com" },
-      { client: new ProviderClient("eth-archive"), url: env().ETH_ARCHIVE_RPC_URL ?? "https://rpc.mevblocker.io" },
-      { client: new ProviderClient("blockscout"), url: "https://eth.blockscout.com" },
-    ),
+    ethereum(),
   ];
   return new Map(list.map((a) => [a.key, a]));
 }
