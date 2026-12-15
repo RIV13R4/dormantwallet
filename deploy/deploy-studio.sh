@@ -11,10 +11,11 @@ npm ci --no-audit --no-fund --loglevel=error
 set -a; . ~/dormantwallet-data/app.env; set +a
 npx prisma generate >/dev/null
 units="dormantwallet-worker dormantwallet-app dormantwallet-proxy"
-# The build downloads the fonts, which sometimes fails: one more try.
-npx next build || npx next build
+npx next build
 sudo systemctl stop dormantwallet-worker 2>/dev/null || true
-npx prisma migrate deploy | grep -v -i update | tail -2
+# Whatever goes wrong from here, the workers are not left stopped.
+trap 'sudo systemctl start dormantwallet-worker' ERR
+npx prisma migrate deploy
 npx tsx scripts/seed.ts
 cd ~
 rm -rf dormantwallet.old; [ -d dormantwallet ] && mv dormantwallet dormantwallet.old; mv dormantwallet.new dormantwallet
