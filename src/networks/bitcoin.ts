@@ -18,7 +18,7 @@ export const bitcoin: NetworkInfo = {
       limitations: "Full history since 2009. No key. Asks for low request rates and may pause us. Early pay-to-public-key coins are merged into the matching 1... address, unlike other explorers." },
     { key: "mempool-space", name: "mempool.space", purpose: "Bitcoin address history and small blocks", minIntervalMs: 1400, dailyQuota: 60_000,
       limitations: "Full history. Undisclosed rate limits. Does not list pay-to-public-key outputs under an address." },
-    { key: "blockstream", name: "Blockstream Explorer", purpose: "Bitcoin address history and small blocks (second source)", minIntervalMs: 1200, dailyQuota: 20_000,
-      limitations: "Full history. Undisclosed rate limits. Does not list pay-to-public-key outputs under an address." },
+    { key: "blockstream", name: "Blockstream Explorer", purpose: "Bitcoin address history and small blocks (second source)", minIntervalMs: 5500, dailyQuota: 15_000,
+      limitations: "Full history. Without a key it allows 700 requests an hour and 500,000 a month. Does not list pay-to-public-key outputs under an address." },
   ],
 };
