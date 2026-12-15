@@ -149,6 +149,24 @@ describe("balances, classification and alerts", () => {
     await steps.analysisStep(net, c);
     expect(await db.alert.count()).toBe(0);
   });
+  it("reads dormant wallets that moved first and busy ones last, but not for ever", async () => {
+    const c = new Chain();
+    for (const w of ["w0", "w1", "w2", "shared"]) c.funds.set(w, E8);
+    await index(c);
+    const recent = new Date(Date.now() - 9e6);
+    const old = new Date(Date.now() - 60 * 86_400_000);
+    const set = (address: string, data: object) => db.wallet.updateMany({ where: { address }, data: { historyCheckedAt: null, ...data } });
+    await set("w0", { spendClass: "ACTIVE", lastActivityAt: recent });
+    await set("w1", { spendClass: "UNASSESSED", classification: "UNASSESSED" });
+    await set("w2", { spendClass: "ANCIENT", seenLastAt: recent });
+    await set("shared", { spendClass: "ACTIVE", lastActivityAt: old, seenLastAt: new Date() });
+    const order: string[] = [];
+    c.historyBatch = 1;
+    const plain = c.history.bind(c);
+    c.history = async (address?: string) => { order.push(address!); return plain(); };
+    await steps.analysisStep(net, c);
+    expect(order).toEqual(["w2", "shared", "w1", "w0"]);
+  });
   it("reclassifies when thresholds change", async () => {
     const c = new Chain();
     c.funds.set("w1", E8);
