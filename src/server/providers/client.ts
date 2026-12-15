@@ -67,6 +67,8 @@ export class ProviderClient implements HttpClient {
       const slot = Math.max(now, this.nextSlot);
       this.nextSlot = slot + this.config!.minIntervalMs;
       if (slot > now) await sleep(slot - now);
+      // Requests that were already in line when the provider asked for a pause do not go out: each one would lengthen it.
+      if (Date.now() < this.coolUntil) throw new ProviderUnavailable(`${this.key} is cooling down`);
 
       const started = Date.now();
       this.pending.requests++;
@@ -109,6 +111,8 @@ export class ProviderClient implements HttpClient {
   }
 
   private cool(message: string) {
+    // Several answers on the way can bring the same complaint. It counts once.
+    if (Date.now() < this.coolUntil) return;
     const ms = Math.min(15 * 60_000, 30_000 * 2 ** this.strikes++);
     this.coolUntil = Date.now() + ms;
     log.warn({ provider: this.key, pauseSeconds: ms / 1000, message }, "provider paused");
