@@ -14,7 +14,8 @@ type Search = { lo: number; hi: number; test: (s: State) => boolean };
 
 /** Block 0 carries no timestamp. This is when the network went live. */
 const GENESIS_TIME = 1_438_269_973;
-const PARTS = 10;
+/** Few, small steps: free nodes limit the number of state reads, not of requests. */
+const PARTS = 4;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 /**

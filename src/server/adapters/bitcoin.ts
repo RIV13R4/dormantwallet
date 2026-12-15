@@ -24,7 +24,7 @@ export class BitcoinAdapter implements ChainAdapter {
   readonly key = "bitcoin";
   readonly confirmations = 2;
   readonly blockBatch = 1;
-  readonly balanceBatch = 100;
+  readonly balanceBatch = 200;
   readonly firstStep = 1024;
   readonly blocksPerYear = 52_560;
 
