@@ -1,4 +1,5 @@
 import { Refresh } from "@/components/actions";
+import { money } from "@/lib/format";
 import { PageHead, Panel } from "@/components/ui";
 import { WalletTable } from "@/components/wallet-table";
 import { listWallets, walletQuery } from "@/server/services/wallets";
@@ -11,7 +12,7 @@ export default async function Page() {
   return (
     <>
       <Refresh seconds={20} />
-      <PageHead title="Wallet Radar" text={`Dormant wallets with ${s.minBalanceEur} € or more, as the scanners find them. Refreshes by itself.`} />
+      <PageHead title="Wallet Radar" text={`Dormant wallets with ${money(String(s.minBalanceEur))} or more, as the scanners find them. Refreshes by itself.`} />
       <div className="space-y-4">
         <Panel title="Most recently discovered" flush><WalletTable items={fresh.items} currency={s.currency} /></Panel>
         <Panel title="Highest dormancy score" flush><WalletTable items={top.items} currency={s.currency} /></Panel>

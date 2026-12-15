@@ -7,7 +7,7 @@ import { send } from "./actions";
 
 const ITEMS = [
   ["/", "Overview", Gauge], ["/radar", "Wallet Radar", Radar], ["/wallets", "Wallet Database", Database], ["/deep-dormant", "Deep Dormant", Hourglass], ["/ancient", "Ancient Wallets", Landmark], ["/explorer", "Blockchain Explorer", Blocks],
-  ["/intelligence", "Wallet Intelligence", Activity], ["/vulnerabilities", "Vulnerability Intelligence", ShieldAlert, "Phase 5"], ["/exposure", "Exposure Intelligence", BookLock, "Phase 5"], ["/recovery", "Recovery Lab", KeyRound, "Phase 6"],
+  ["/intelligence", "Wallet Intelligence", Activity], ["/vulnerabilities", "Vulnerability Intelligence", ShieldAlert, "Ph. 5"], ["/exposure", "Exposure Intelligence", BookLock, "Ph. 5"], ["/recovery", "Recovery Lab", KeyRound, "Ph. 6"],
   ["/alerts", "Reactivation Alerts", Bell], ["/scans", "Scan Operations", ScanLine], ["/settings", "Settings", Settings],
 ] as const;
 
