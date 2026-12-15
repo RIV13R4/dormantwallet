@@ -48,13 +48,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   async function OverviewTab() {
     const r = assess(w!, new Date(), s.thresholds);
     const tokens = new Map((await walletBalances(id)).filter((b) => b.token).map((b) => [b.tokenId, b]));
-    const held = [...tokens.values()].filter((b) => !b.amount.isZero());
+    const held = [...tokens.values()].filter((b) => b.valueEur ? b.valueEur.gte("0.01") : !b.amount.isZero());
     return (
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title="Balance" className="lg:col-span-2">
           <p className="text-3xl font-semibold">{money((s.currency === "EUR" ? w!.valueEur : w!.valueUsd)?.toFixed(), s.currency)}</p>
           <p className="mt-0.5 break-all text-soft">{native} <span className="text-mute">· {money((s.currency === "EUR" ? w!.valueUsd : w!.valueEur)?.toFixed(), s.currency === "EUR" ? "USD" : "EUR")}</span></p>
-          {n.model === "ACCOUNT" && <div className="mt-4 border-t border-line pt-3"><p className="text-sm font-medium">Tokens <span className="font-normal text-mute">not included above</span></p>{held.length ? <ul className="mt-1 space-y-1">{held.map((b) => <li key={b.tokenId} className="flex justify-between gap-3"><span>{formatUnits(big(b.amount), b.token!.decimals, 6)} {b.token!.symbol}</span><span className="text-soft">{money(b.valueEur?.toFixed())}</span></li>)}</ul> : <p className="text-sm text-mute">None of the 12 tokens on the checked list.</p>}</div>}
+          {n.model === "ACCOUNT" && <div className="mt-4 border-t border-line pt-3"><p className="text-sm font-medium">Tokens <span className="font-normal text-mute">not included above</span></p>{held.length ? <ul className="mt-1 space-y-1">{held.map((b) => <li key={b.tokenId} className="flex justify-between gap-3"><span>{formatUnits(big(b.amount), b.token!.decimals, 6)} {b.token!.symbol}</span><span className="text-soft">{money(b.valueEur?.toFixed())}</span></li>)}</ul> : <p className="text-sm text-mute">None of the 12 tokens on the checked list worth a cent or more.</p>}</div>}
           <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-line pt-4 sm:grid-cols-3">
             <Fact label="First activity">{w!.firstActivityAt ? day(w!.firstActivityAt) : <>Unknown. Seen by {day(w!.seenFirstAt)}</>}</Fact>
             <Fact label="Last movement">{stamp(w!.lastActivityAt)}</Fact>
@@ -83,7 +83,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <Panel flush>
         {r.items.length ? <table className="tbl"><thead><tr><th>Date</th><th>Direction</th><th className="num">Change in balance</th><th className="num">Block</th><th>Transaction</th></tr></thead><tbody>{r.items.map((a) => (
           <tr key={a.transactionId.toString()}><td className="whitespace-nowrap">{stamp(a.time)}</td><td>{a.direction === "OUT" ? "Spent" : "Received"}</td><td className="num">{formatUnits(big(a.amount), n.decimals)} {n.symbol}</td><td className="num">{int(a.transaction.height)}</td>
-            <td>{a.transaction.hash.startsWith("block:") ? <span className="text-xs text-mute">Internal transfer, block reward or withdrawal</span> : <a className="font-mono text-[13px] hover:text-acid" href={EXPLORER[n.key].tx + a.transaction.hash} target="_blank" rel="noreferrer noopener">{clip(a.transaction.hash, 14, 8)} ↗</a>}</td></tr>))}</tbody></table> : <Empty>No transaction has been stored for this wallet.</Empty>}
+            <td>{a.transaction.hash.startsWith("block:") ? <span className="text-xs text-mute">Internal transfer, block reward or withdrawal</span> : <a className="font-mono text-[13px] hover:text-acid" href={EXPLORER[n.key].tx + a.transaction.hash} target="_blank" rel="noreferrer noopener">{clip(a.transaction.hash, 14, 8)} ↗</a>}</td></tr>))}</tbody></table> : <Empty>{n.model === "ACCOUNT" ? "Dates come from account state. Use “Verify now” to locate the exact transactions." : "No transaction has been stored for this wallet."}</Empty>}
         <p className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-xs text-mute"><span>{int(r.total)} stored. {n.model === "ACCOUNT" ? "Only the first use, the last change and the last spend are kept for Ethereum accounts." : w!.historyComplete ? "This is the whole history." : "Only the most recent part of the history is kept."}</span>
           <span className="flex gap-3">{p > 1 && <Link className="hover:text-acid" href={`?tab=transactions&page=${p - 1}`}>Previous</Link>}{p * r.size < r.total && <Link className="hover:text-acid" href={`?tab=transactions&page=${p + 1}`}>Next</Link>}</span></p>
       </Panel>
@@ -103,7 +103,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 
   async function ActivityTab() {
     const rows = await walletActivity(id);
-    if (!rows.length) return <Panel><Empty>No activity has been stored for this wallet.</Empty></Panel>;
+    if (!rows.length) return <Panel><Empty>{n.model === "ACCOUNT" ? "Use “Verify now” to locate the key transactions of this account." : "No activity has been stored for this wallet."}</Empty></Panel>;
     const first = rows[0].year, last = new Date().getUTCFullYear();
     const data = Array.from({ length: last - first + 1 }, (_, i) => ({ year: first + i, incoming: rows.find((r) => r.year === first + i)?.incoming ?? 0, outgoing: rows.find((r) => r.year === first + i)?.outgoing ?? 0 }));
     return <Panel title="Stored transactions by year"><YearColumns data={data} series={[{ key: "incoming", name: "Received" }, { key: "outgoing", name: "Spent" }]} />

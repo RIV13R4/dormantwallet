@@ -24,6 +24,8 @@ export type HistoryReading = {
   tokens?: TokenReading[];
   /** Account chains: transactions sent, read together with the history. */
   sentCount?: number;
+  /** How far the dates may be from the real ones. */
+  toleranceMs?: number;
 };
 
 /**
@@ -43,5 +45,6 @@ export interface ChainAdapter {
   blocks(heights: number[]): Promise<ScannedBlock[]>;
   /** Addresses the source refuses are left out of the map. */
   balances(addresses: string[]): Promise<Map<string, BalanceReading>>;
-  history(address: string, current: BalanceReading): Promise<HistoryReading>;
+  /** `exact`: spend more requests to locate the precise transactions, where that makes a difference. */
+  history(address: string, current: BalanceReading, exact?: boolean): Promise<HistoryReading>;
 }

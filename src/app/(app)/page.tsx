@@ -17,12 +17,12 @@ export default async function Overview() {
   const base = { spendClass: { in: [...DORMANT] }, label: null, valueEur: { gte: s.minBalanceEur } };
   const select = { id: true, address: true, valueEur: true, valueUsd: true, spendClass: true, neverSpent: true, firstActivityAt: true, seenFirstAt: true, lastOutgoingAt: true, historyCheckedAt: true, network: { select: { name: true } } } as const;
   const [d, recent, top, al, prov, work, nets] = await Promise.all([
-    dashboard(), db.wallet.findMany({ where: base, orderBy: { historyCheckedAt: { sort: "desc", nulls: "last" } }, take: 6, select }),
+    dashboard(), db.wallet.findMany({ where: base, orderBy: { historyCheckedAt: { sort: "desc", nulls: "last" } }, take: 8, select }),
     db.wallet.findMany({ where: base, orderBy: { valueEur: "desc" }, take: 500, select }), alerts(4), providers(), workers(), networks(),
   ]);
   const cur = s.currency;
   const sum = (basis: string, classes: readonly string[]) => d.classes.filter((c) => c.basis === basis && classes.includes(c.cls)).reduce((n, c) => n + c.wallets, 0);
-  const dormant = sum("spend", DORMANT), judged = dormant + sum("spend", ["ACTIVE"]);
+  const todo = Math.max(d.assessed, d.aboveMin - d.contracts);
   const year = new Date().getUTCFullYear();
   const years = Array.from({ length: year - 2008 }, (_, i) => 2009 + i).map((y) => ({ year: y, ...Object.fromEntries(["bitcoin", "ethereum"].map((n) => [n, d.byYear.find((b) => b.year === y && b.network === n)?.wallets ?? 0])) }));
   const since = (w: (typeof top)[number]) => (w.neverSpent ? w.firstActivityAt ?? w.seenFirstAt : w.lastOutgoingAt)!;
@@ -44,13 +44,13 @@ export default async function Overview() {
               ))}
               <div className="rounded-lg border border-line bg-[#090c0a] px-4 py-2.5"><p className="text-xs text-mute">Value of analysed wallets</p><p className="text-2xl font-semibold">{money(cur === "EUR" ? d.eur : d.usd, cur, true)}</p><p className="text-xs text-soft">{money(cur === "EUR" ? d.usd : d.eur, cur === "EUR" ? "USD" : "EUR", true)} · {int(d.funded)} wallets with a balance</p></div>
             </div>
-            <Ring value={judged ? dormant / judged : 0} center={judged ? `${Math.round((100 * dormant) / judged)}%` : "–"} caption={`not spent in ${t.dormant}+ years`} />
+            <Ring value={todo ? d.assessed / todo : 0} center={todo ? `${((100 * d.assessed) / todo).toFixed(1)}%` : "–"} caption="of eligible wallets analysed" />
           </div>
         </Panel>
         <Panel title="Latest dormant finds" aside={<Link href="/radar" className="hover:text-acid">Open the radar</Link>} className="xl:col-span-7">
           {recent.length ? <ul className="grid gap-2 md:grid-cols-2">{recent.map((w) => (
             <li key={w.id.toString()}><Link href={`/wallets/${w.id}`} className="flex h-full items-center justify-between gap-3 rounded-lg border border-line bg-[#090c0a] px-3.5 py-3 hover:border-edge">
-              <span className="min-w-0"><span className="block truncate font-mono text-[13px]">{clip(w.address)}</span><span className="block text-xs text-mute">{w.network.name} · {w.neverSpent ? "never spent, funded" : "last spend"} {ago(since(w))}</span></span>
+              <span className="min-w-0"><span className="block truncate font-mono text-[13px]">{clip(w.address)}</span><span className="block text-xs text-mute">{w.network.name} · {w.neverSpent ? "funded" : "spent"} {ago(since(w))}</span></span>
               <span className="text-right"><span className="block font-medium">{money((cur === "EUR" ? w.valueEur : w.valueUsd)?.toFixed(), cur, true)}</span><ClassTag value={w.spendClass} /></span>
             </Link></li>))}</ul> : <Empty>The first wallets are being analysed.</Empty>}
         </Panel>
@@ -72,12 +72,12 @@ export default async function Overview() {
           <p className="mt-3 text-xs text-mute">A paused source recovers on its own. The rest of the system keeps working.</p>
         </Panel>
 
-        <Panel title="When dormant and active wallets last spent" aside="Wallets above the minimum balance" className="xl:order-4 xl:col-span-7">
+        <Panel title="Year of the last spend" aside="Wallets above the minimum balance" className="xl:order-4 xl:col-span-7">
           <YearColumns data={years as Record<string, number>[]} series={[{ key: "bitcoin", name: "Bitcoin" }, { key: "ethereum", name: "Ethereum" }]} />
-          <p className="text-xs text-mute">Year of the last spend, or of the first receipt for wallets that never spent.</p>
+          <p className="text-xs text-mute">Or of the first receipt, for wallets that never spent. The oldest wallets are analysed first, so recent years are still under-represented.</p>
         </Panel>
         <Panel title="Dormancy classes" flush className="xl:order-5 xl:col-span-5">
-          <table className="tbl"><thead><tr><th>Class</th><th className="num">No spending</th><th className="num">Value</th><th className="num">No movement</th><th className="num">Value</th></tr></thead>
+          <table className="tbl tbl-tight"><thead><tr><th>Class</th><th className="num">No spending</th><th className="num">Value</th><th className="num">No movement</th><th className="num">Value</th></tr></thead>
             <tbody>{ORDER.map((c) => { const [a, b] = ["spend", "any"].map((x) => d.classes.find((r) => r.basis === x && r.cls === c)); const v = (r: typeof a) => money(r ? (cur === "EUR" ? r.eur : r.usd) : "0", cur, true); return <tr key={c}><td><Link href={`/wallets?class=${c}`} title={CLASS_NAME[c]}><ClassTag value={c} /></Link></td><td className="num">{int(a?.wallets ?? 0)}</td><td className="num">{v(a)}</td><td className="num text-soft">{int(b?.wallets ?? 0)}</td><td className="num text-soft">{v(b)}</td></tr>; })}</tbody></table>
           <p className="border-t border-line px-4 py-3 text-xs text-mute">Strangers often send dust to old addresses. That counts as movement, not as spending, so the first column is the reliable one. Inactive does not mean abandoned.</p>
         </Panel>

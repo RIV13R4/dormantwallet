@@ -32,11 +32,11 @@ export async function saveBalances(net: Net, wallets: Pick<Wallet, "id" | "addre
 }
 
 /** Reads the history of one wallet, classifies it and raises alerts if something moved since last time. */
-export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint, settings: Settings, now = new Date()) {
+export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint, settings: Settings, { exact = false, now = new Date() } = {}) {
   const w = await db.wallet.findUniqueOrThrow({ where: { id } });
   if (w.balance === null) throw new Error("The balance has to be read first");
   const balance = big(w.balance);
-  const h = await adapter.history(w.address, { balance, totalReceived: w.totalReceived ? big(w.totalReceived) : null, txCount: w.txCount });
+  const h = await adapter.history(w.address, { balance, totalReceived: w.totalReceived ? big(w.totalReceived) : null, txCount: w.txCount }, exact);
 
   if (h.kind === "CONTRACT") {
     await db.wallet.update({ where: { id }, data: { kind: "CONTRACT", historyCheckedAt: now, historyError: null, confidenceNote: h.notes.join(" ") } });
@@ -49,7 +49,7 @@ export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint,
   const txCount = h.sentCount ?? w.txCount;
   const result = assess({ ...facts, txCount, seenFirstAt: w.seenFirstAt }, now, settings.thresholds);
   const confidence = rateConfidence({ ...facts, complete: h.complete, reconciled: h.reconciled });
-  const alerts = w.classification === "UNASSESSED" ? [] : changes(net, w, h, balance, lastActivityAt);
+  const alerts = w.classification === "UNASSESSED" || (w.spendClass === "ACTIVE" && !settings.alertActive) ? [] : changes(net, w, h, balance, lastActivityAt);
   const known = h.tokens ? await db.token.findMany({ where: { networkId: net.id } }) : [];
   const held = known.flatMap((token) => {
     const amount = h.tokens!.find((t) => t.contract === token.contract)?.amount;
@@ -84,8 +84,10 @@ export async function analyseWallet(net: Net, adapter: ChainAdapter, id: bigint,
 function changes(net: Net, w: Wallet, h: HistoryReading, balance: bigint, lastActivityAt: Date | null) {
   const alerts: { type: AlertType; message: string; data: Prisma.InputJsonValue }[] = [];
   const since = { previousActivity: w.lastActivityAt?.toISOString() ?? null, balance: formatUnits(balance, net.decimals), symbol: net.symbol };
-  const newOut = h.lastOutgoingAt && (!w.lastOutgoingAt ? w.neverSpent === true : h.lastOutgoingAt > w.lastOutgoingAt);
-  const newIn = h.lastIncomingAt && w.lastIncomingAt && h.lastIncomingAt > w.lastIncomingAt;
+  const after = (a: Date | null, b: Date | null) => !!a && !!b && a.getTime() > b.getTime() + (h.toleranceMs ?? 0);
+  // The count of sent transactions is exact even when dates are not.
+  const newOut = h.sentCount !== undefined && w.txCount !== null ? h.sentCount > w.txCount : w.neverSpent === true ? !!h.lastOutgoingAt : after(h.lastOutgoingAt, w.lastOutgoingAt);
+  const newIn = after(h.lastIncomingAt, w.lastIncomingAt);
   if (newOut) {
     const was = w.spendClass;
     alerts.push(was === "ACTIVE" || was === "UNASSESSED"
@@ -93,6 +95,6 @@ function changes(net: Net, w: Wallet, h: HistoryReading, balance: bigint, lastAc
       : { type: "REACTIVATED", message: "Spent again after a dormant period.", data: { ...since, was } });
   }
   if (newIn) alerts.push({ type: "INCOMING", message: "Received funds. Anyone can send to an address: this does not show that its owner has returned.", data: since });
-  if (!alerts.length && lastActivityAt && w.lastActivityAt && lastActivityAt > w.lastActivityAt) alerts.push({ type: "BALANCE_CHANGE", message: "New on-chain activity.", data: since });
+  if (!alerts.length && after(lastActivityAt, w.lastActivityAt)) alerts.push({ type: "BALANCE_CHANGE", message: "New on-chain activity.", data: since });
   return alerts;
 }

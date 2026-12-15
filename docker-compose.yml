@@ -1,0 +1,41 @@
+# For machines with Docker. The studio server uses the systemd units in deploy/ instead.
+# Needs a .env file with DB_PASSWORD, REDIS_PASSWORD and APP_ORIGIN.
+x-app: &app
+  build: .
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql://dormantwallet:${DB_PASSWORD:?}@db:5432/dormantwallet?connection_limit=10
+    REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+    APP_ORIGIN: ${APP_ORIGIN:?}
+    ETH_RPC_URL: ${ETH_RPC_URL:-}
+    ETH_RPC_IS_ARCHIVE: ${ETH_RPC_IS_ARCHIVE:-}
+    COINGECKO_API_KEY: ${COINGECKO_API_KEY:-}
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: dormantwallet, POSTGRES_PASSWORD: "${DB_PASSWORD:?}", POSTGRES_DB: dormantwallet }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "dormantwallet"], interval: 5s, retries: 20 }
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis:/data"]
+  setup:
+    <<: *app
+    restart: "no"
+    command: ["sh", "-c", "npx prisma migrate deploy && npx tsx scripts/seed.ts"]
+    depends_on: { db: { condition: service_healthy } }
+  app:
+    <<: *app
+    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3050"]
+    # Local only: put an HTTPS proxy in front, the session cookie needs it.
+    ports: ["127.0.0.1:3050:3050"]
+    depends_on: { setup: { condition: service_completed_successfully }, redis: { condition: service_started } }
+  worker:
+    <<: *app
+    command: ["node", "--import", "tsx", "src/worker/index.ts"]
+    stop_grace_period: 2m
+    depends_on: { setup: { condition: service_completed_successfully }, redis: { condition: service_started } }
+volumes: { db: {}, redis: {} }

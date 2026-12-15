@@ -1,4 +1,4 @@
-import type { HttpClient } from "../providers/client";
+import { ProviderUnavailable, type HttpClient } from "../providers/client";
 import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
 import { ETH_TOKENS } from "../domain/tokens";
@@ -14,8 +14,8 @@ type Search = { lo: number; hi: number; test: (s: State) => boolean };
 
 /** Block 0 carries no timestamp. This is when the network went live. */
 const GENESIS_TIME = 1_438_269_973;
-/** Few, small steps: free nodes limit the number of state reads, not of requests. */
-const PARTS = 4;
+/** Blocks in a day. Bulk analysis dates events on this grid: exact dating takes three times as many state reads. */
+const DAY = 7200;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 /**
@@ -42,10 +42,11 @@ export class EthereumAdapter implements ChainAdapter {
   private turn = 0;
   private async call(pool: Node[], calls: Call[], rotate = false): Promise<unknown[]> {
     let last: unknown;
+    let busy = false;
     const start = rotate ? this.turn++ : 0;
     for (let k = 0; k < pool.length; k++) {
       const [client, url] = pool[(start + k) % pool.length];
-      if (k < pool.length - 1 && !(await client.available())) continue;
+      if (k < pool.length - 1 && !(await client.available())) { busy = true; continue; }
       for (let attempt = 0; attempt < 3; attempt++) try {
         const r = await client.post<{ id: number; result?: unknown; error?: { message: string } }[]>(url, calls.map((c, id) => ({ jsonrpc: "2.0", id, ...c })));
         if (!Array.isArray(r)) throw new Error(`Unexpected RPC answer: ${JSON.stringify(r).slice(0, 160)}`);
@@ -57,13 +58,16 @@ export class EthereumAdapter implements ChainAdapter {
         });
       } catch (e) {
         last = e;
+        const throttled = /per second|capacity/i.test(String(e));
+        busy ||= throttled || e instanceof ProviderUnavailable;
         log.debug({ provider: client.key, method: calls[0].method, error: String(e).slice(0, 200) }, "node refused");
         // Per-second allowances are reported inside a successful answer and recover at once.
-        if (!/per second|capacity/i.test(String(e))) break;
+        if (!throttled) break;
         await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
       }
     }
-    throw last;
+    // Another node could have answered, so this is a matter of waiting and not a fault of the request.
+    throw busy && !(last instanceof ProviderUnavailable) ? new ProviderUnavailable(`Ethereum nodes are busy: ${String(last).slice(0, 160)}`) : last;
   }
 
   async tip() { return Number((await this.call(this.nodes, [{ method: "eth_blockNumber", params: [] }], true))[0]); }
@@ -109,26 +113,20 @@ export class EthereumAdapter implements ChainAdapter {
     return out;
   }
 
-  /** First block where each test holds. All searches advance together and share requests. */
-  private async locate(address: string, searches: Search[]): Promise<number[]> {
+  /** First point of the grid where each test holds. All searches advance together and share requests. */
+  private async locate(address: string, searches: Search[], height: (point: number) => number): Promise<number[]> {
     for (;;) {
       const open = searches.filter((s) => s.hi - s.lo > 1);
-      if (!open.length) return searches.map((s) => s.hi);
-      const grid = open.map((s) => {
-        const points = Array.from({ length: PARTS - 1 }, (_, i) => s.lo + Math.max(1, Math.floor(((s.hi - s.lo) * (i + 1)) / PARTS)));
-        return [...new Set(points)].filter((p) => p < s.hi);
-      });
-      const seen = await this.states(address, [...new Set(grid.flat())]);
+      if (!open.length) return searches.map((s) => height(s.hi));
+      const mid = open.map((s) => Math.floor((s.lo + s.hi) / 2));
+      const seen = await this.states(address, [...new Set(mid.map(height))]);
       open.forEach((s, i) => {
-        for (const p of grid[i]) {
-          if (s.test(seen.get(p)!)) { s.hi = p; break; }
-          s.lo = p;
-        }
+        if (s.test(seen.get(height(mid[i]))!)) s.hi = mid[i]; else s.lo = mid[i];
       });
     }
   }
 
-  async history(address: string, current: BalanceReading): Promise<HistoryReading> {
+  async history(address: string, current: BalanceReading, exact = false): Promise<HistoryReading> {
     const [code] = (await this.call(this.nodes, [{ method: "eth_getCode", params: [address, "latest"] }], true)) as string[];
     const none = { movements: [], firstActivityAt: null, lastIncomingAt: null, lastOutgoingAt: null };
     // 0xef0100 marks an ordinary account with an EIP-7702 delegation, not a contract.
@@ -140,31 +138,34 @@ export class EthereumAdapter implements ChainAdapter {
     const tokens = await this.tokens(address);
     if (now.nonce === 0 && now.balance === 0n) return { kind: "ACCOUNT", ...none, neverSpent: true, complete: true, reconciled: current.balance === 0n, notes: [], tokens, sentCount: 0 };
 
+    const grid = exact ? 1 : DAY;
+    const end = Math.ceil(top / grid);
     const searches: Search[] = [
-      { lo: -1, hi: top, test: (s) => s.nonce > 0 || s.balance > 0n },
-      { lo: -1, hi: top, test: (s) => s.nonce === now.nonce && s.balance === now.balance },
+      { lo: -1, hi: end, test: (s) => s.nonce > 0 || s.balance > 0n },
+      { lo: -1, hi: end, test: (s) => s.nonce === now.nonce && s.balance === now.balance },
     ];
-    if (now.nonce > 0) searches.push({ lo: -1, hi: top, test: (s) => s.nonce >= now.nonce });
-    const [first, change, sent] = await this.locate(address, searches) as [number, number, number | undefined];
+    if (now.nonce > 0) searches.push({ lo: -1, hi: end, test: (s) => s.nonce >= now.nonce });
+    const [first, change, sent] = await this.locate(address, searches, (p) => Math.min(top, p * grid)) as [number, number, number | undefined];
 
     const heights = [...new Set([first, change, ...(sent === undefined ? [] : [sent])])].sort((a, b) => b - a);
     const blocks = await this.rawBlocks(heights);
-    const state = await this.states(address, [...new Set(heights.flatMap((h) => (h > 0 ? [h - 1, h] : [h])))]);
+    const state = exact ? await this.states(address, [...new Set(heights.flatMap((h) => (h > 0 ? [h - 1, h] : [h])))]) : null;
     const times = new Map(heights.map((h, i) => [h, blockTime(blocks[i])]));
-    const movements = heights.map((h, i): Movement => {
+    const movements = !state ? [] : heights.map((h, i): Movement => {
       const direction = state.get(h)!.nonce > (state.get(h - 1)?.nonce ?? 0) ? "OUT" : "IN";
       const tx = blocks[i].transactions.filter((t) => (direction === "OUT" ? t.from.toLowerCase() === address : t.to?.toLowerCase() === address && BigInt(t.value) > 0n)).at(-1);
       // Internal transfers, rewards and withdrawals have no transaction of their own addressed to the account.
       return { hash: tx?.hash ?? `block:${h}`, height: h, time: times.get(h)!, direction, amount: state.get(h)!.balance - (state.get(h - 1)?.balance ?? 0n) };
     });
-    const notes = ["First use, last change and last spend were located exactly from account state on an archive node. Movements in between are not listed."];
+    const notes = [exact ? "First use, last change and last spend were located to the exact block from account state on an archive node. Movements in between are not listed."
+      : "First use, last change and last spend were dated to within about a day from account state on an archive node. Verify the wallet to locate the exact transactions."];
     const received = sent === undefined || change > sent;
     if (!received) notes.push("The last receipt is older than the last spend and was not dated.");
     const reconciled = now.balance === current.balance;
     if (!reconciled) notes.push("The balance moved while it was being analysed.");
     return {
       kind: "ACCOUNT", movements, firstActivityAt: times.get(first)!, lastIncomingAt: received ? times.get(change)! : null,
-      lastOutgoingAt: sent === undefined ? null : times.get(sent)!, neverSpent: sent === undefined, complete: true, reconciled, notes, tokens, sentCount: now.nonce,
+      lastOutgoingAt: sent === undefined ? null : times.get(sent)!, neverSpent: sent === undefined, complete: true, reconciled, notes, tokens, sentCount: now.nonce, toleranceMs: exact ? 0 : 2 * 86_400_000,
     };
   }
 

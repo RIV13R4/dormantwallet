@@ -15,7 +15,7 @@ export function Nav({ user, unread, version }: { user: string; unread: number; v
   const path = usePathname();
   const [open, setOpen] = useState(false);
   return (
-    <aside className="border-line bg-[#080b09] max-lg:border-b lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-r">
+    <aside className="border-line bg-[#080b09] max-lg:border-b lg:sticky lg:top-0 lg:h-screen lg:w-68 lg:shrink-0 lg:border-r">
       <div className="flex items-center justify-between px-5 py-4">
         <Link href="/" className="block leading-tight"><span className="text-[17px] font-semibold tracking-tight text-acid">DORMANTWALLET</span><span className="block text-[11px] text-mute">Blockchain intelligence</span></Link>
         <button type="button" className="btn px-2.5 lg:hidden" aria-expanded={open} aria-label="Menu" onClick={() => setOpen(!open)}>{open ? <X size={18} /> : <Menu size={18} />}</button>

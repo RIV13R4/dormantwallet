@@ -160,7 +160,7 @@ export async function verifyOne(walletId: bigint): Promise<Result> {
   const readings = await adapter.balances([w.address]);
   if (!readings.size) throw new Error("The source does not recognise this address");
   await saveBalances(w.network, [w], readings, price);
-  await analyseWallet(w.network, adapter, walletId, await getSettings());
+  await analyseWallet(w.network, adapter, walletId, await getSettings(), { exact: true });
   return { verified: w.address };
 }
 

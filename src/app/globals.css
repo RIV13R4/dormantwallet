@@ -48,6 +48,7 @@ button:not(:disabled), summary, label:has(input[type="checkbox"]) { cursor: poin
   .tbl td { padding: 9px 12px; border-bottom: 1px solid #151c18; vertical-align: middle; }
   .tbl tbody tr:last-child td { border-bottom: 0; }
   .tbl tbody tr:hover td { background: #101613; }
+  .tbl-tight th, .tbl-tight td { padding-left: 8px; padding-right: 8px; }
   .num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

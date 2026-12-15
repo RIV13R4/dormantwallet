@@ -14,6 +14,8 @@ export const settingsSchema = z.object({
   followChain: z.boolean().default(true),
   /** Also register unknown addresses found in new blocks. Off by default: they are active by definition. */
   registerFromLive: z.boolean().default(false),
+  /** Also raise alerts for wallets that were not dormant. */
+  alertActive: z.boolean().default(false),
   maxWallets: z.number().int().min(1000).max(100_000_000).default(3_000_000),
   recheckDays: z.number().int().min(1).max(365).default(14),
 });

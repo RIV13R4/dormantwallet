@@ -139,6 +139,16 @@ describe("balances, classification and alerts", () => {
     expect(a.type).toBe("INCOMING");
     expect(a.message).toContain("does not show that its owner has returned");
   });
+  it("stays silent about wallets that were already active", async () => {
+    const c = new Chain();
+    c.funds.set("w1", E8);
+    c.hist = { lastOutgoingAt: new Date(Date.now() - 9e6), neverSpent: false };
+    await index(c);
+    c.hist = { lastOutgoingAt: new Date(), neverSpent: false };
+    await db.wallet.updateMany({ data: { historyCheckedAt: null } });
+    await steps.analysisStep(net, c);
+    expect(await db.alert.count()).toBe(0);
+  });
   it("reclassifies when thresholds change", async () => {
     const c = new Chain();
     c.funds.set("w1", E8);

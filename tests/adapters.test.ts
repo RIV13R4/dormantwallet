@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BitcoinAdapter } from "@/server/adapters/bitcoin";
 import { EthereumAdapter } from "@/server/adapters/ethereum";
 import { decodeBalances, encodeBalances } from "@/server/adapters/multicall";
-import { ProviderRejected } from "@/server/providers/client";
+import { ProviderRejected, ProviderUnavailable } from "@/server/providers/client";
 import { FakeClient, off } from "./fake";
 
 const ME = "1Me";
@@ -99,7 +99,7 @@ describe("Ethereum adapter", () => {
   });
   it("locates first use, last spend and later receipt to the exact block", async () => {
     const n = node([{ h: 1234, nonce: 0, balance: 100n, tx: { hash: "in", from: OTHER, to: EME, value: "0x64" } }, { h: 50_001, nonce: 1, balance: 40n, tx: { hash: "out", from: EME, to: OTHER, value: "0x32" } }, { h: 700_003, nonce: 1, balance: 45n }]);
-    const h = await eth(n).history(EME, now(45n, 1));
+    const h = await eth(n).history(EME, now(45n, 1), true);
     expect(h).toMatchObject({ kind: "ACCOUNT", neverSpent: false, complete: true, reconciled: true, firstActivityAt: t(1234), lastOutgoingAt: t(50_001), lastIncomingAt: t(700_003) });
     expect(h.movements).toEqual([
       { hash: "block:700003", height: 700_003, time: t(700_003), direction: "IN", amount: 5n },
@@ -109,29 +109,46 @@ describe("Ethereum adapter", () => {
   });
   it("finds events at any position, including the edges", async () => {
     for (const at of [0, 1, 2, 9, 10, 11, 4999, 9998, 9999, 10_000]) {
-      const h = await eth(node([{ h: at, nonce: 0, balance: 7n }], { top: 10_000 })).history(EME, now(7n, 0));
+      const h = await eth(node([{ h: at, nonce: 0, balance: 7n }], { top: 10_000 })).history(EME, now(7n, 0), true);
       expect(h.movements.map((m) => m.height)).toEqual([at]);
       expect(h).toMatchObject({ neverSpent: true, lastOutgoingAt: null });
     }
   });
+  it("dates to the day in bulk, never earlier than the real event", async () => {
+    const n = node([{ h: 100_000, nonce: 0, balance: 9n }, { h: 500_000, nonce: 1, balance: 5n }]);
+    const h = await eth(n).history(EME, now(5n, 1));
+    expect(h.movements).toEqual([]);
+    for (const [found, real] of [[h.firstActivityAt, 100_000], [h.lastOutgoingAt, 500_000]] as const) {
+      const late = found!.getTime() / 10_000 - real;
+      expect(late).toBeGreaterThanOrEqual(0);
+      expect(late).toBeLessThan(7200);
+    }
+    expect(n.calls.length).toBeLessThan(20);
+  });
+  it("waits instead of failing when nodes are over their allowance", async () => {
+    const full = off("full");
+    full.up = false;
+    const pruned = new FakeClient("p", (_u, b) => (b as Req[]).map((r) => ({ id: r.id, error: { message: "pruned history unavailable" } })));
+    await expect(new EthereumAdapter([[full, "http://f"], [pruned, "http://p"]], []).blocks([1])).rejects.toBeInstanceOf(ProviderUnavailable);
+  });
   it("leaves the last receipt empty when only an older one exists", async () => {
-    const h = await eth(node([{ h: 10, nonce: 0, balance: 100n }, { h: 20, nonce: 1, balance: 40n }])).history(EME, now(40n, 1));
+    const h = await eth(node([{ h: 10, nonce: 0, balance: 100n }, { h: 20, nonce: 1, balance: 40n }])).history(EME, now(40n, 1), true);
     expect(h.lastIncomingAt).toBeNull();
     expect(h.notes.join()).toContain("not dated");
   });
   it("sets contracts apart but not delegated accounts", async () => {
-    expect((await eth(node([], { code: "0x6001" })).history(EME, now(0n, 0))).kind).toBe("CONTRACT");
-    expect((await eth(node([], { code: `0xef0100${"33".repeat(20)}` })).history(EME, now(0n, 0))).kind).toBe("ACCOUNT");
+    expect((await eth(node([], { code: "0x6001" })).history(EME, now(0n, 0), true)).kind).toBe("CONTRACT");
+    expect((await eth(node([], { code: `0xef0100${"33".repeat(20)}` })).history(EME, now(0n, 0), true)).kind).toBe("ACCOUNT");
   });
   it("reads listed tokens apart from the native balance", async () => {
     const usdt = "0xdac17f958d2ee523a2206206994597c13d831ec7";
-    const h = await eth(node([{ h: 5, nonce: 0, balance: 1n }], { tokens: { [usdt]: 2_500_000n } })).history(EME, now(1n, 0));
+    const h = await eth(node([{ h: 5, nonce: 0, balance: 1n }], { tokens: { [usdt]: 2_500_000n } })).history(EME, now(1n, 0), true);
     expect(h.tokens!.filter((x) => x.amount > 0n)).toEqual([{ contract: usdt, amount: 2_500_000n }]);
   });
   it("moves on to the next node when one lacks the data", async () => {
     const pruned = new FakeClient("p", (_u, b) => (b as Req[]).map((r) => ({ id: r.id, error: { message: "pruned history unavailable" } })));
     const good = node([{ h: 5, nonce: 0, balance: 1n }]);
     const pool: [FakeClient, string][] = [[pruned, "http://p"], [good, "http://g"]];
-    expect((await new EthereumAdapter(pool, pool).history(EME, now(1n, 0))).firstActivityAt).toEqual(t(5));
+    expect((await new EthereumAdapter(pool, pool).history(EME, now(1n, 0), true)).firstActivityAt).toEqual(t(5));
   });
 });
