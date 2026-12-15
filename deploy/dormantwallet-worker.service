@@ -1,0 +1,22 @@
+[Unit]
+Description=DormantWallet - background workers
+After=network-online.target postgresql@16-dormantwallet.service dormantwallet-redis.service
+
+[Service]
+User=nick
+WorkingDirectory=/home/nick/dormantwallet
+Environment=NODE_ENV=production NODE_OPTIONS=--max-old-space-size=2048
+EnvironmentFile=/home/nick/dormantwallet-data/app.env
+ExecStart=/usr/local/bin/node --import tsx src/worker/index.ts
+Restart=on-failure
+RestartSec=5
+# Lets the current block finish
+TimeoutStopSec=120
+KillMode=mixed
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

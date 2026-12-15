@@ -1,0 +1,18 @@
+[Unit]
+Description=DormantWallet - web and API (Next.js) on 127.0.0.1:3050
+After=network.target postgresql@16-dormantwallet.service dormantwallet-redis.service
+
+[Service]
+User=nick
+WorkingDirectory=/home/nick/dormantwallet
+Environment=NODE_ENV=production
+EnvironmentFile=/home/nick/dormantwallet-data/app.env
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3050
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

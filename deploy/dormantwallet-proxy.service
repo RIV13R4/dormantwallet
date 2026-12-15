@@ -1,0 +1,14 @@
+[Unit]
+Description=DormantWallet - TLS proxy (Caddy) on :3450
+After=network.target dormantwallet-app.service
+
+[Service]
+User=nick
+Environment=XDG_DATA_HOME=/home/nick/.local/share/dormantwallet-caddy XDG_CONFIG_HOME=/home/nick/.config/dormantwallet-caddy
+ExecStart=/usr/bin/caddy run --config /home/nick/dormantwallet/deploy/Caddyfile.studio --adapter caddyfile
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

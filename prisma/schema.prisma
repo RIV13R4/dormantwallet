@@ -1,0 +1,411 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  username     String     @unique
+  passwordHash String
+  role         UserRole   @default(VIEWER)
+  createdAt    DateTime   @default(now())
+  lastLoginAt  DateTime?
+  sessions     Session[]
+  audit        AuditLog[]
+}
+
+enum UserRole {
+  ADMIN
+  VIEWER
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model BlockchainNetwork {
+  id             Int               @id @default(autoincrement())
+  key            String            @unique
+  name           String
+  symbol         String
+  decimals       Int
+  model          String
+  priceId        String
+  implemented    Boolean           @default(false)
+  enabled        Boolean           @default(false)
+  genesisAt      DateTime?
+  tipHeight      Int?
+  tipAt          DateTime?
+  /// Next height the incremental scanner has to read.
+  followHeight   Int?
+  /// What the configured sources can and cannot prove, shown in the UI.
+  coverageNote   String            @default("")
+  blocks         BlockchainBlock[]
+  wallets        Wallet[]
+  transactions   Transaction[]
+  tokens         Token[]
+  scans          ScanJob[]
+  prices         TokenPrice[]
+}
+
+/// One row per block actually read: this is the evidence of scan coverage.
+model BlockchainBlock {
+  networkId        Int
+  height           Int
+  network          BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  hash             String
+  time             DateTime
+  txCount          Int
+  addresses        Int
+  newWallets       Int
+  /// Outputs without a decodable address (OP_RETURN, non-standard). Counted, never registered.
+  unaddressed      Int               @default(0)
+  source           String
+  scannedAt        DateTime          @default(now())
+
+  @@id([networkId, height])
+  @@index([networkId, time])
+  @@index([scannedAt])
+}
+
+enum WalletKind {
+  UNKNOWN
+  ACCOUNT
+  CONTRACT
+}
+
+enum WalletClass {
+  UNASSESSED
+  ACTIVE
+  DORMANT
+  LONG_DORMANT
+  DEEP_DORMANT
+  ANCIENT
+}
+
+enum Confidence {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model Wallet {
+  id               BigInt                @id @default(autoincrement())
+  networkId        Int
+  network          BlockchainNetwork     @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  address          String
+  kind             WalletKind            @default(UNKNOWN)
+  /// Publicly known special address (burn, genesis...), excluded from dormancy rankings.
+  label            String?
+  discoveredAt     DateTime              @default(now())
+  discoveryTx      String?
+  /// Earliest and latest block times in which OUR scans saw the address.
+  seenFirstAt      DateTime
+  seenLastAt       DateTime
+
+  /// Base units (satoshi, wei).
+  balance          Decimal?              @db.Decimal(78, 0)
+  totalReceived    Decimal?              @db.Decimal(78, 0)
+  valueEur         Decimal?              @db.Decimal(24, 2)
+  valueUsd         Decimal?              @db.Decimal(24, 2)
+  tokensEur        Decimal?              @db.Decimal(24, 2)
+  txCount          Int?
+  balanceCheckedAt DateTime?
+
+  firstActivityAt  DateTime?
+  lastActivityAt   DateTime?
+  lastIncomingAt   DateTime?
+  lastOutgoingAt   DateTime?
+  /// true = proven to have never sent, false = has sent, null = unknown.
+  neverSpent       Boolean?
+  historyComplete  Boolean               @default(false)
+  historyCheckedAt DateTime?
+  historyAttempts  Int                   @default(0)
+  historyError     String?
+  classification   WalletClass           @default(UNASSESSED)
+  score            Int?
+  confidence       Confidence            @default(NONE)
+  confidenceNote   String?
+
+  balances         WalletBalance[]
+  activities       WalletActivity[]
+  scores           WalletDormancyScore[]
+  risks            WalletRiskAssessment[]
+  alerts           Alert[]
+
+  @@unique([networkId, address])
+  @@index([valueEur(sort: Desc), id])
+  @@index([classification, valueEur(sort: Desc)])
+  @@index([lastActivityAt])
+  @@index([lastOutgoingAt])
+  @@index([discoveredAt])
+}
+
+/// Balance observations. One row per change, for the native asset (tokenId null) or a token.
+model WalletBalance {
+  id         BigInt   @id @default(autoincrement())
+  walletId   BigInt
+  wallet     Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  tokenId    Int?
+  token      Token?   @relation(fields: [tokenId], references: [id])
+  amount     Decimal  @db.Decimal(78, 0)
+  valueEur   Decimal? @db.Decimal(24, 2)
+  observedAt DateTime @default(now())
+
+  @@index([walletId, tokenId, observedAt])
+}
+
+model Token {
+  id        Int               @id @default(autoincrement())
+  networkId Int
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  contract  String
+  symbol    String
+  name      String
+  decimals  Int
+  priceUsd  Decimal?          @db.Decimal(38, 18)
+  pricedAt  DateTime?
+  balances  WalletBalance[]
+
+  @@unique([networkId, contract])
+}
+
+/// Price history of the native asset of each network.
+model TokenPrice {
+  id        BigInt            @id @default(autoincrement())
+  networkId Int
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  eur       Decimal           @db.Decimal(24, 10)
+  usd       Decimal           @db.Decimal(24, 10)
+  source    String
+  at        DateTime          @default(now())
+
+  @@index([networkId, at(sort: Desc)])
+}
+
+model Transaction {
+  id         BigInt            @id @default(autoincrement())
+  networkId  Int
+  network    BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  hash       String
+  height     Int?
+  time       DateTime
+  activities WalletActivity[]
+
+  @@unique([networkId, hash])
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+model WalletActivity {
+  walletId      BigInt
+  transactionId BigInt
+  wallet        Wallet      @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  direction     Direction
+  /// Net change of the native balance, in base units (negative when spending).
+  amount        Decimal     @db.Decimal(78, 0)
+  time          DateTime
+
+  @@id([walletId, transactionId])
+  @@index([walletId, time(sort: Desc)])
+  @@index([transactionId])
+}
+
+model WalletDormancyScore {
+  id             BigInt      @id @default(autoincrement())
+  walletId       BigInt
+  wallet         Wallet      @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  score          Int
+  classification WalletClass
+  components     Json
+  methodVersion  Int
+  at             DateTime    @default(now())
+
+  @@index([walletId, at(sort: Desc)])
+}
+
+model IntelligenceSource {
+  id              Int                @id @default(autoincrement())
+  key             String             @unique
+  name            String
+  url             String
+  lastSyncAt      DateTime?
+  vulnerabilities Vulnerability[]
+  incidents       SecurityIncident[]
+}
+
+model Vulnerability {
+  id               Int                    @id @default(autoincrement())
+  identifier       String                 @unique
+  sourceId         Int
+  source           IntelligenceSource     @relation(fields: [sourceId], references: [id])
+  title            String
+  description      String
+  affectedSoftware String
+  affectedVersions String?
+  severity         String?
+  publishedAt      DateTime
+  evidenceUrl      String
+  confidence       Confidence             @default(MEDIUM)
+  status           String                 @default("UNREVIEWED")
+  assessments      WalletRiskAssessment[]
+}
+
+/// Metadata about documented incidents. Leaked material itself must never be stored here.
+model SecurityIncident {
+  id             Int                    @id @default(autoincrement())
+  name           String                 @unique
+  sourceId       Int?
+  source         IntelligenceSource?    @relation(fields: [sourceId], references: [id])
+  organisation   String
+  technology     String?
+  description    String
+  impact         String?
+  remediation    String?
+  publishedAt    DateTime
+  sourceUrl      String
+  assessments    WalletRiskAssessment[]
+}
+
+/// Only ever links a wallet to a stored, citable evidence record. Never written by a heuristic.
+model WalletRiskAssessment {
+  id              BigInt            @id @default(autoincrement())
+  walletId        BigInt
+  wallet          Wallet            @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  vulnerabilityId Int?
+  vulnerability   Vulnerability?    @relation(fields: [vulnerabilityId], references: [id])
+  incidentId      Int?
+  incident        SecurityIncident? @relation(fields: [incidentId], references: [id])
+  evidenceUrl     String
+  note            String
+  createdAt       DateTime          @default(now())
+
+  @@index([walletId])
+}
+
+enum ScanType {
+  HISTORICAL
+  INCREMENTAL
+}
+
+enum ScanStatus {
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model ScanJob {
+  id          Int               @id @default(autoincrement())
+  networkId   Int
+  network     BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  type        ScanType          @default(HISTORICAL)
+  status      ScanStatus        @default(RUNNING)
+  fromHeight  Int
+  toHeight    Int
+  /// Reads one block of every `step`: samples the whole history before filling it in.
+  step        Int               @default(1)
+  automatic   Boolean           @default(false)
+  blocksDone  Int               @default(0)
+  blocksTotal Int
+  addresses   Int               @default(0)
+  newWallets  Int               @default(0)
+  failures    Int               @default(0)
+  lastError   String?
+  createdAt   DateTime          @default(now())
+  finishedAt  DateTime?
+  checkpoint  ScanCheckpoint?
+
+  @@index([networkId, status])
+}
+
+model ScanCheckpoint {
+  jobId      Int      @id
+  job        ScanJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  nextHeight Int
+  updatedAt  DateTime @updatedAt
+}
+
+enum AlertType {
+  REACTIVATED
+  INCOMING
+  OUTGOING
+  BALANCE_CHANGE
+}
+
+model Alert {
+  id        BigInt    @id @default(autoincrement())
+  walletId  BigInt
+  wallet    Wallet    @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  type      AlertType
+  message   String
+  data      Json
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@index([createdAt(sort: Desc)])
+  @@index([readAt])
+}
+
+model Provider {
+  id            Int             @id @default(autoincrement())
+  key           String          @unique
+  name          String
+  purpose       String
+  limitations   String
+  enabled       Boolean         @default(true)
+  /// Minimum time between two requests.
+  minIntervalMs Int
+  dailyQuota    Int?
+  lastOkAt      DateTime?
+  lastErrorAt   DateTime?
+  lastError     String?
+  coolUntil     DateTime?
+  usage         ProviderUsage[]
+}
+
+model ProviderUsage {
+  providerId  Int
+  provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  day         DateTime @db.Date
+  requests    Int      @default(0)
+  errors      Int      @default(0)
+  rateLimited Int      @default(0)
+  totalMs     BigInt   @default(0)
+
+  @@id([providerId, day])
+}
+
+model Setting {
+  key   String @id
+  value Json
+}
+
+model AuditLog {
+  id     BigInt   @id @default(autoincrement())
+  userId String?
+  user   User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action String
+  detail Json?
+  ip     String?
+  at     DateTime @default(now())
+
+  @@index([at(sort: Desc)])
+}

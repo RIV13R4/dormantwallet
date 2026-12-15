@@ -1,0 +1,10 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+https://192.168.1.166:3450 {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:3050
+}
