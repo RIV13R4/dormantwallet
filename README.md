@@ -11,7 +11,7 @@ Find the wallets that nobody has touched for years, understand each one, and fol
 ![Self-hosted](https://img.shields.io/badge/self--hosted-yes-6a9c00.svg)
 ![No API keys](https://img.shields.io/badge/API%20keys-not%20needed-6a9c00.svg)
 
-[Español](README.es.md) · [Install](#install) · [Wallet Tracer](#wallet-tracer) · [How it works](#how-it-works) · [Limits](#limits-that-will-not-be-lifted)
+[Español](README.es.md) · [Install](#install) · [Wallet Tracer](#wallet-tracer) · [ECDSA Analysis](#ecdsa-signature-analysis) · [How it works](#how-it-works) · [Limits](#limits-that-will-not-be-lifted)
 
 <img src="docs/images/overview.png" alt="Overview page with the number of wallets, their value and the years in which they were last used" width="900">
 
@@ -29,6 +29,7 @@ It is made for investigators, compliance teams, journalists and researchers who 
 | **Wallet Database** | Every wallet with filters by value, age, class, score and last spend. CSV export |
 | **Deep Dormant and Ancient Wallets** | Those that have been still for more than 5 and more than 10 years |
 | **Wallet Tracer** | Who a wallet has dealt with, where its money came from, and what stands out |
+| **ECDSA Signature Analysis** | Extract every signature from a wallet's transactions and check for nonce reuse, weak values and anomalies |
 | **Reactivation Alerts** | A notice when a dormant wallet moves |
 | **Vulnerability and Exposure Intelligence** | Published flaws of wallet software and documented incidents, each with its source |
 | **Recovery Lab** | One offline page for the owner of an old backup: names the file, checks it, and says how to restore it |
@@ -58,6 +59,30 @@ Below the drawing, everything is written down to be read:
 | Polygon, BNB Chain, Dogecoin | Not yet | No free source in use lists their transfers |
 
 These are **leads, not proof**. How shares are worked out, what each observation means and what can be missing is in [docs/tracer.md](docs/tracer.md).
+
+## ECDSA Signature Analysis
+
+Type an address and the module fetches every outgoing transaction signed by it, extracts the raw ECDSA values (`r`, `s`) from each one, and runs a set of cryptographic checks in the background. A badge appears in the menu when the job is done.
+
+<img src="docs/images/ecdsa.png" alt="ECDSA Signature Analysis: list of past analyses with their status" width="900">
+
+The checks look for patterns that have led to private-key recovery in documented historical incidents:
+
+| Severity | Check | What it means |
+|---|---|---|
+| **Critical** | Nonce reuse (same `r`, different `s`) | Two transactions used the same random number; the private key is derivable by arithmetic |
+| **Critical** | Identical signature | Same `(r, s)` pair on different transaction hashes |
+| **Critical** | Same nonce across inputs (Bitcoin) | Two inputs in one transaction share `r`; same consequence |
+| **High** | Small `r` or small `s` (< 2¹²⁸) | The random number was drawn from a space far smaller than expected |
+| **Medium** | High-s value (Bitcoin / Litecoin) | Signature was made before BIP62 enforcement; indicates old or non-standard software |
+| **Medium** | Leading zeros in `r` | Statistical anomaly worth noting |
+| **Low** | `r = s` | Very unusual coincidence |
+
+<img src="docs/images/ecdsa-eth.png" alt="ECDSA analysis detail for an Ethereum address: 38 transactions, 38 signatures, no anomalies" width="900">
+
+Results are **leads, not proof**. Repeating a pattern is a reason to investigate further, not evidence of a compromised key. Bitcoin and Litecoin signatures are read from witness data and scriptSig (mempool.space / litecoinspace.org). Ethereum values come from Blockscout and a public RPC node. Up to 1 000 transactions per address, with no API key needed.
+
+<img src="docs/images/ecdsa-btc.png" alt="ECDSA analysis detail for a Bitcoin P2SH-P2WPKH address: 525 transactions, 502 signatures extracted" width="900">
 
 ## One wallet in detail
 

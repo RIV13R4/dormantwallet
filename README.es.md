@@ -24,6 +24,7 @@ Está pensado para investigadores, equipos de cumplimiento y periodistas que nec
 | **Wallet Database** | Todas las wallets, con filtros por valor, antigüedad, clase, puntuación y último gasto. Exporta a CSV |
 | **Deep Dormant y Ancient Wallets** | Las que llevan quietas más de 5 y más de 10 años |
 | **Wallet Tracer** | Con quién ha tratado una wallet, de dónde salió su dinero y qué llama la atención |
+| **ECDSA Signature Analysis** | Extrae todas las firmas de las transacciones de una wallet y comprueba la reutilización de nonce, valores débiles y anomalías |
 | **Reactivation Alerts** | Avisa cuando una wallet dormida se mueve |
 | **Vulnerability y Exposure Intelligence** | Fallos publicados de programas de wallets e incidentes documentados, con su fuente |
 | **Recovery Lab** | Una página sin conexión para quien tiene una copia antigua suya: identifica el archivo, lo comprueba y explica cómo restaurarlo |
@@ -70,6 +71,16 @@ docker compose exec -e DW_PASSWORD='tu contraseña' app npx tsx scripts/set-user
 ```
 
 Las primeras wallets aparecen en minutos y el índice mejora con los días: las fuentes gratuitas van despacio a propósito. Los ajustes, la instalación sin Docker y la solución de problemas están en el [README en inglés](README.md#settings).
+
+## Análisis de firmas ECDSA
+
+Escribe una dirección y el módulo descarga todas sus transacciones salientes, extrae los valores `r` y `s` de cada firma y lanza un análisis en segundo plano. Cuando termina aparece un indicador en el menú.
+
+<img src="docs/images/ecdsa.png" alt="Análisis ECDSA: lista de análisis anteriores con su estado" width="900">
+
+Las comprobaciones buscan patrones que han llevado a la recuperación de claves privadas en incidentes documentados: reutilización de nonce (mismo `r` en dos transacciones, que hace la clave derivable por aritmética), firmas idénticas, nonces pequeños, el valor `r` con ceros iniciales y el antiguo formato con `s` alto de Bitcoin. Los resultados son **pistas, no pruebas**. No se necesita ninguna clave de API.
+
+<img src="docs/images/ecdsa-eth.png" alt="Análisis ECDSA de una dirección Ethereum: 38 transacciones, 38 firmas, sin anomalías" width="900">
 
 ## Límites que no se van a quitar
 
