@@ -159,7 +159,7 @@ export async function fetchEthSigs(
   while (next !== null && page < MAX_PAGES) {
     if (signal?.aborted) break;
     const params: string = next ? Object.entries(next).filter(([, v]) => v !== null).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&") : "";
-    const url: string = `${BS_BASE}/addresses/${encodeURIComponent(address)}/transactions?filter=from&limit=50${params ? `&${params}` : ""}`;
+    const url: string = `${BS_BASE}/addresses/${encodeURIComponent(address)}/transactions?filter=from${params ? `&${params}` : ""}`;
     const data: BlockscoutTxList = await bsFetcher.get<BlockscoutTxList>(url);
     if (!Array.isArray(data.items) || data.items.length === 0) break;
     txCount += data.items.length;
