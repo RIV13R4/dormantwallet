@@ -24,7 +24,11 @@ export const verifyWallet = (id: bigint) =>
 export type TraceJob = { id: number; address?: string; follow?: { direction: "BACK" | "FORWARD"; hops: number; width: number } };
 export const runTrace = (trace: TraceJob) =>
   queue("analysis").add("trace", { trace }, { priority: 1, attempts: 15, backoff: { type: "fixed", delay: 20_000 } });
-export type JobData = { network?: string; walletId?: string; trace?: TraceJob };
+/** ECDSA signature analysis for one address. */
+export type EcdsaJob = { analysisId: number };
+export const runEcdsa = (analysisId: number) =>
+  queue("analysis").add("ecdsa", { ecdsa: { analysisId } }, { priority: 2, attempts: 3, backoff: { type: "fixed", delay: 15_000 } });
+export type JobData = { network?: string; walletId?: string; trace?: TraceJob; ecdsa?: EcdsaJob };
 
 const g = globalThis as unknown as { dwQueues?: Map<WorkerName, Queue<JobData>> };
 /** Runs of the schedule are never repeated by hand: the next one continues from the checkpoint. */

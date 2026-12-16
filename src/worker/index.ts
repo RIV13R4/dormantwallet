@@ -11,6 +11,7 @@ import { exposureStep, vulnerabilityStep } from "./intelligence";
 import { reactivationStep } from "./reactivation";
 import * as steps from "./steps";
 import { traceJob } from "./trace";
+import { ecdsaJob } from "./ecdsa";
 
 const PER_NETWORK = { discovery: steps.discoveryStep, indexer: steps.indexerStep, balance: steps.balanceStep, analysis: steps.analysisStep, reactivation: reactivationStep };
 const GLOBAL = { price: () => steps.priceStep(), dormancy: () => steps.dormancyStep(), vulnerability: vulnerabilityStep, exposure: exposureStep, maintenance: () => steps.maintenanceStep() };
@@ -19,6 +20,7 @@ const LOG_LINES = 500;
 async function run(name: WorkerName, data: JobData, last: boolean) {
   if (name in GLOBAL) return exclusive(name, GLOBAL[name as keyof typeof GLOBAL]);
   if (name === "analysis" && data.trace) return traceJob(data.trace, last);
+  if (name === "analysis" && data.ecdsa) return ecdsaJob(data.ecdsa);
   if (name === "analysis" && data.walletId) return steps.verifyOne(BigInt(data.walletId));
   const net = await db.blockchainNetwork.findUnique({ where: { key: data.network } });
   if (!net?.enabled || !net.implemented) return { skipped: "network is off" };

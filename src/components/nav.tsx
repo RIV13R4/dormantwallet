@@ -1,5 +1,5 @@
 "use client";
-import { Activity, Bell, Blocks, BookLock, Database, Gauge, Hourglass, KeyRound, Landmark, LogOut, Menu, Radar, ScanLine, Settings, ShieldAlert, Waypoints, X } from "lucide-react";
+import { Activity, Bell, Blocks, BookLock, Database, Fingerprint, Gauge, Hourglass, KeyRound, Landmark, LogOut, Menu, Radar, ScanLine, Settings, ShieldAlert, Waypoints, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -8,10 +8,11 @@ import { send } from "./actions";
 const ITEMS = [
   ["/", "Overview", Gauge], ["/radar", "Wallet Radar", Radar], ["/wallets", "Wallet Database", Database], ["/deep-dormant", "Deep Dormant", Hourglass], ["/ancient", "Ancient Wallets", Landmark], ["/explorer", "Blockchain Explorer", Blocks],
   ["/tracer", "Wallet Tracer", Waypoints], ["/intelligence", "Wallet Intelligence", Activity], ["/vulnerabilities", "Vulnerability Intelligence", ShieldAlert], ["/exposure", "Exposure Intelligence", BookLock], ["/recovery", "Recovery Lab", KeyRound],
+  ["/ecdsa", "ECDSA Analysis", Fingerprint],
   ["/alerts", "Reactivation Alerts", Bell], ["/scans", "Scan Operations", ScanLine], ["/settings", "Settings", Settings],
 ] as const;
 
-export function Nav({ user, unread, version }: { user: string; unread: number; version: string }) {
+export function Nav({ user, unread, unreadEcdsa, version }: { user: string; unread: number; unreadEcdsa: number; version: string }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   return (
@@ -28,6 +29,7 @@ export function Nav({ user, unread, version }: { user: string; unread: number; v
               <li key={href}><Link href={href} onClick={() => setOpen(false)} aria-current={on ? "page" : undefined} className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 ${on ? "bg-[#1a2610] font-medium text-acid" : "text-soft hover:bg-raised hover:text-ink"}`}>
                 <Icon size={16} aria-hidden className="shrink-0" /><span className="min-w-0 flex-1 truncate">{name}</span>
                 {href === "/alerts" && unread > 0 && <span className="rounded bg-acid px-1.5 text-[11px] font-semibold text-[#10160a]">{unread > 99 ? "99+" : unread}</span>}
+                {href === "/ecdsa" && unreadEcdsa > 0 && <span className="rounded bg-acid px-1.5 text-[11px] font-semibold text-[#10160a]">{unreadEcdsa > 9 ? "9+" : unreadEcdsa}</span>}
               </Link></li>
             );
           })}
