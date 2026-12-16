@@ -1,6 +1,6 @@
 name: CI
 on:
-  push: { branches: [main, tracer] }
+  push: { branches: [main] }
   pull_request:
 permissions: { contents: read }
 jobs:
