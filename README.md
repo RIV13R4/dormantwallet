@@ -6,7 +6,7 @@
 
 Find the wallets that nobody has touched for years, understand each one, and follow the money back to where it came from.
 
-[![CI](https://github.com/DocNickRiviera/dormantwallet/actions/workflows/ci.yml/badge.svg)](https://github.com/DocNickRiviera/dormantwallet/actions/workflows/ci.yml)
+[![CI](https://github.com/RIV13R4/dormantwallet/actions/workflows/ci.yml/badge.svg)](https://github.com/RIV13R4/dormantwallet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6a9c00.svg)](LICENSE)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-yes-6a9c00.svg)
 ![No API keys](https://img.shields.io/badge/API%20keys-not%20needed-6a9c00.svg)
@@ -70,7 +70,7 @@ The dormancy score is explained part by part, and each wallet says how sure its 
 You need a computer with [Docker](https://docs.docker.com/get-docker/), about 4 GB of memory, and disk space for an index that grows every day.
 
 ```bash
-git clone https://github.com/DocNickRiviera/dormantwallet.git
+git clone https://github.com/RIV13R4/dormantwallet.git
 cd dormantwallet
 docker compose up -d --build
 ```
@@ -157,7 +157,7 @@ flowchart LR
 4. **Score.** Time and activity give a class, from Active to Ancient, and a score from 0 to 100 with a confidence level.
 5. **Watch.** Known wallets are checked again, and an alert is raised when a dormant one moves.
 
-Bitcoin, Ethereum, Litecoin, Solana, Polygon, TRON, BNB Chain and Dogecoin have a reader, and each network is switched on or off in Settings. Dogecoin is off at first because its source, dogechain.com, has [terms](https://dogechain.com/terms) that you have to accept. Every source has its own pace and daily quota, which you can change. Please keep them gentle: they are free services.
+Bitcoin and Ethereum are indexed from the start. Litecoin, Solana, Polygon, TRON, BNB Chain and Dogecoin are switched on in Settings, under Networks. Before switching on Dogecoin, read the [terms](https://dogechain.com/terms) of its source. The tracer works on its five networks even when their indexing is off. Every source has its own pace and daily quota, which you can change. Please keep them gentle: they are free services.
 
 | Part | Where |
 |---|---|

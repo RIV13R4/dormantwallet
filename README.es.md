@@ -52,7 +52,7 @@ Son **pistas, no pruebas**. El método y lo que puede faltar están en [docs/tra
 Necesitas un ordenador con [Docker](https://docs.docker.com/get-docker/), unos 4 GB de memoria y espacio en disco para un índice que crece cada día.
 
 ```bash
-git clone https://github.com/DocNickRiviera/dormantwallet.git
+git clone https://github.com/RIV13R4/dormantwallet.git
 cd dormantwallet
 docker compose up -d --build
 ```

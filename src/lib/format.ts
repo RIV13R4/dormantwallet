@@ -5,8 +5,9 @@ const compact = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFra
 const whole = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
 export const int = (n: number | null | undefined) => (n === null || n === undefined ? "–" : whole.format(n));
 export const short = (n: number) => (n < 10_000 ? whole.format(n) : compact.format(n));
+/** The minimum is written out: without it some versions of Node give "€30.0m" and browsers "€30m", and the page does not match what the server sent. */
 export const money = (v: string | null | undefined, currency: "EUR" | "USD" = "EUR", brief = false) =>
-  v === null || v === undefined ? "–" : new Intl.NumberFormat("en-GB", { style: "currency", currency, ...(brief && Number(v) >= 10_000 ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: Number(v) >= 1000 ? 0 : 2 }) }).format(Number(v));
+  v === null || v === undefined ? "–" : new Intl.NumberFormat("en-GB", { style: "currency", currency, ...(brief && Number(v) >= 10_000 ? { notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 } : { maximumFractionDigits: Number(v) >= 1000 ? 0 : 2 }) }).format(Number(v));
 export const day = (v: string | Date | null | undefined) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "–");
 export const stamp = (v: string | Date | null | undefined) => (v ? `${new Date(v).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : "–");
 export const ago = (v: string | Date | null | undefined, now = Date.now()) => {
