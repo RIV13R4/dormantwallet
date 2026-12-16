@@ -1,70 +1,193 @@
-# DORMANTWALLET
+<div align="center">
 
-Private blockchain intelligence platform. It discovers public addresses, reads their balance, works out how long they
-have been still, and watches them for movement. All figures come from public chains; nothing is simulated.
+# DormantWallet
 
-**Version 0.2.0**: all seven phases of the specification are built. Bitcoin, Ethereum, Litecoin, Dogecoin, Solana, BNB Chain, Polygon
-and TRON have an adapter; each one is switched on or off in Settings. See also [scoring](docs/scoring.md),
-[security intelligence](docs/intelligence.md), [Recovery Lab](docs/recovery.md) and [operations](docs/operations.md).
+**Dormant wallet analyzer and wallet tracer for public blockchains**
 
-## Parts
-| Part | Where |
+Find the wallets that nobody has touched for years, understand each one, and follow the money back to where it came from.
+
+[![CI](https://github.com/DocNickRiviera/dormantwallet/actions/workflows/ci.yml/badge.svg)](https://github.com/DocNickRiviera/dormantwallet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-6a9c00.svg)](LICENSE)
+![Self-hosted](https://img.shields.io/badge/self--hosted-yes-6a9c00.svg)
+![No API keys](https://img.shields.io/badge/API%20keys-not%20needed-6a9c00.svg)
+
+[Español](README.es.md) · [Install](#install) · [Wallet Tracer](#wallet-tracer) · [How it works](#how-it-works) · [Limits](#limits-that-will-not-be-lifted)
+
+<img src="docs/images/overview.png" alt="Overview page with the number of wallets, their value and the years in which they were last used" width="900">
+
+</div>
+
+## What it does
+
+DormantWallet builds its own index of public addresses, reads their balance, works out how long they have been still, and watches them in case they move. Every figure comes from a public blockchain. Nothing is simulated.
+
+It is made for investigators, compliance teams, journalists and researchers who need to look at old or suspicious wallets and show where each statement comes from.
+
+| Module | What you get |
 |---|---|
-| Web and REST API (Next.js) | `src/app`, `src/components` |
-| Workers (BullMQ) | `src/worker` |
-| Chain adapters, one per network family | `src/server/adapters` |
-| Source clients: pace, daily quota, pauses, usage | `src/server/providers` |
-| Rules: classes, score, money, addresses | `src/server/domain`, `docs/scoring.md` |
-| Facts of each network: tokens, labels, sources | `src/networks` |
-| Vulnerabilities, incidents, reports | `src/server/intelligence` |
-| Recovery Lab, one offline HTML file | `src/recovery` |
-| Schema and migrations | `prisma` |
+| **Overview and Wallet Radar** | What has been indexed, by network, year and time without movement |
+| **Wallet Database** | Every wallet with filters by value, age, class, score and last spend. CSV export |
+| **Deep Dormant and Ancient Wallets** | Those that have been still for more than 5 and more than 10 years |
+| **Wallet Tracer** | Who a wallet has dealt with, where its money came from, and what stands out |
+| **Reactivation Alerts** | A notice when a dormant wallet moves |
+| **Vulnerability and Exposure Intelligence** | Published flaws of wallet software and documented incidents, each with its source |
+| **Recovery Lab** | One offline page for the owner of an old backup: names the file, checks it, and says how to restore it |
 
-## On studio
-| Service | Address |
+## Wallet Tracer
+
+Type an address and the tracer draws the wallets that paid it on the left and those that it paid on the right. Ask it to go back some steps and it opens the largest payers by itself, until it reaches newly mined coins, an exchange, a contract or a dead end.
+
+<img src="docs/images/tracer.png" alt="Wallet Tracer: graph of connected wallets around an address" width="900">
+
+Below the drawing, everything is written down to be read:
+
+- **Where the money came from**: the share of the receipts that leads to each origin, with the path.
+- **What was found**: direct transfers with addresses on the OFAC sanctions list, money that only passes through, bursts of payments to many addresses, transactions shaped like a CoinJoin, years of silence before a spend, and addresses that sign together.
+- **Every counterparty and transfer that was read**, with names where a public source gives one, dates, amounts and a link to a public explorer. All of it goes to a CSV.
+- **Your own title and notes** for each investigation.
+
+<img src="docs/images/tracer-findings.png" alt="Origin of the money and list of findings of an investigation" width="900">
+
+| Network | Traced | Source |
+|---|---|---|
+| Bitcoin | Yes | mempool.space and Blockstream |
+| Litecoin | Yes | Litecoin Space |
+| Ethereum | Yes, with a list of known tokens | Blockscout |
+| TRON | Yes, with a list of known tokens | TronGrid |
+| Solana | SOL only, a sample of long histories | Solana public RPC |
+| Polygon, BNB Chain, Dogecoin | Not yet | No free source in use lists their transfers |
+
+These are **leads, not proof**. How shares are worked out, what each observation means and what can be missing is in [docs/tracer.md](docs/tracer.md).
+
+## One wallet in detail
+
+<img src="docs/images/wallet.png" alt="Page of one wallet with its balance, dates and dormancy score" width="900">
+
+The dormancy score is explained part by part, and each wallet says how sure its dates are. See [docs/scoring.md](docs/scoring.md).
+
+## Install
+
+You need a computer with [Docker](https://docs.docker.com/get-docker/), about 4 GB of memory, and disk space for an index that grows every day.
+
+```bash
+git clone https://github.com/DocNickRiviera/dormantwallet.git
+cd dormantwallet
+docker compose up -d --build
+```
+
+Open **http://localhost:3050** in Chrome, Edge or Firefox.
+
+### First sign in
+
+| User | Password |
 |---|---|
-| `dormantwallet-proxy` (Caddy, HTTPS) | https://192.168.1.166:3450 |
-| `dormantwallet-app` | 127.0.0.1:3050 |
-| `dormantwallet-worker` | no port |
-| `postgresql@16-dormantwallet` | 127.0.0.1:5434, its own cluster |
-| `dormantwallet-redis` | 127.0.0.1:6390 |
+| `admin` | `Dormant#Explorer26` |
 
-Settings and keys: `~/dormantwallet-data/app.env` (readable only by its owner). Variables are explained in `.env.example`.
+That password is public, so it is only for a first look. The application reminds you until you change it:
 
-- Deploy: commit, then `bash deploy/deploy-studio.sh`.
-- Tests: `npm test` (no network or database). `bash deploy/test-integration-studio.sh` runs everything against `dormantwallet_test`.
-- User or password: `DW_PASSWORD=... npx tsx scripts/set-user.ts <user> ADMIN|VIEWER`. Closes that user's sessions.
-- Logs: `journalctl -u dormantwallet-worker -f`.
-- Migrations: change `prisma/schema.prisma`, add a folder in `prisma/migrations`; deploying applies it.
-- Copy: `deploy/backup.sh`, daily from cron, last 7 in `~/dormantwallet-data/backups`.
-- Restore: `bash deploy/restore.sh <file> --stop-services`, see `docs/operations.md`.
+```bash
+docker compose exec -e DW_PASSWORD='your own password' app npx tsx scripts/set-user.ts admin ADMIN
+```
 
-With Docker elsewhere: `docker compose up -d --build`. **That file has not been run yet**: studio has no Docker.
+To start with your own password, set `ADMIN_PASSWORD` in a `.env` file before the first start. The same command with another name and `VIEWER` adds people who can look and trace, but not change settings.
 
-## How discovery works
-1. The historical indexer reads one block of every 1,024 (Bitcoin), 2,048 (Litecoin), 4,096 (Dogecoin), 16,384 (Ethereum), 65,536 (BNB Chain, Polygon, TRON) or 262,144 slots (Solana) across the whole chain, then the midpoints, and so on. The index is spread over every year from the first hour.
-2. The last year is skipped: whoever appears in it is active. On Bitcoin and Ethereum new blocks are read to notice known wallets. The other networks produce too many for free sources: their dormant wallets have the balance reread in turns.
-3. Every address gets its balance. From the minimum up, its history is read, oldest sighting first.
-4. A checkpoint is saved with each block, in the same transaction as its addresses.
+The workers begin at once. The first wallets appear within minutes, and the index gets better over days: free sources are slow on purpose.
 
-## Sources
-No key is needed. Each source's limits are shown in Settings. The slowest step is reading histories. Ethereum shares them between
-Blast and Tenderly; your own archive endpoint (`ETH_RPC_URL` with `ETH_RPC_IS_ARCHIVE=1`) is used first. Findings come from NVD, GitHub
-advisories, bitcoincore.org and Electrum, and data breaches from Have I Been Pwned (CC BY 4.0).
+### Settings
 
-Dogecoin is off by default: its source, dogechain.com, has [terms](https://dogechain.com/terms) that you have to accept first.
+All of them are optional and go in a `.env` file next to `docker-compose.yml`.
 
-Run all workers in one process, as the service does: the request pace is kept per process. `WORKERS=` can pick a subset.
+| Variable | Use |
+|---|---|
+| `ADMIN_PASSWORD` | Password of `admin` on a new installation |
+| `APP_ORIGIN` | Exact address in the browser. Default: `http://localhost:3050` |
+| `DB_PASSWORD`, `REDIS_PASSWORD` | Letters and numbers only. Set them before the first start if other people use the machine |
+| `ETH_RPC_URL`, `ETH_RPC_IS_ARCHIVE` | Your own Ethereum node. Much faster than the free ones |
+| `COINGECKO_API_KEY` | Your own key for prices |
 
-## If something fails
+Only your own computer can open the application. To offer it to others, put an HTTPS proxy in front, set `APP_ORIGIN` to its `https://` address, and change the default password first.
+
+<details>
+<summary><b>Install without Docker</b></summary>
+
+You need Node.js 22, PostgreSQL 16 and Redis 7.
+
+```bash
+npm ci
+cp .env.example .env            # write your database, Redis and address
+set -a; . ./.env; set +a
+npx prisma migrate deploy
+npm run db:seed                 # networks, sources and the admin user
+npm run build
+npm start                       # web, port 3050
+npm run worker                  # in another terminal, with the same variables
+```
+
+The database has to keep its dates in UTC: `ALTER ROLE your_user SET timezone = 'UTC'`. The `deploy` folder has systemd services and an HTTPS proxy as an example. Backups, updates and daily care are in [docs/operations.md](docs/operations.md).
+</details>
+
+<details>
+<summary><b>If something fails</b></summary>
+
 | What you see | What to do |
 |---|---|
 | A source is "Paused" | Nothing. It comes back after 30 seconds to 15 minutes |
-| "Workers stopped" | `sudo systemctl restart dormantwallet-worker`, then its log |
-| A scan is "Failed" | 25 errors on the way. Hover the error count to see the last one, then Resume |
-| "Waiting for balances" or "for the analysis queue" | Normal: automatic scans wait while 50,000 addresses lack a balance or 3,000 wallets lack their history |
-| "unexpected origin" | Open the app at the exact address in `APP_ORIGIN` |
+| "Workers stopped" | `docker compose restart worker`, then `docker compose logs worker` |
+| A scan is "Failed" | Hover the error count to see the last error, then press Resume |
+| "Waiting for balances" or "for the analysis queue" | Normal: scans wait while too many addresses lack their balance or history |
+| "unexpected origin" | Open the application at the exact address in `APP_ORIGIN` |
+| A trail stops with an error | The free source is resting. Press Follow again later: what was read is kept |
+</details>
+
+## How it works
+
+```mermaid
+flowchart LR
+  S[Free public sources] -->|paced requests| W[Workers]
+  W --> D[(PostgreSQL)]
+  D --> A[Web and REST API]
+  A --> U[Your browser]
+  A -->|jobs| Q[(Redis queue)]
+  Q --> W
+```
+
+1. **Discovery.** A worker reads a sample of blocks across the whole life of each chain, and then fills in the gaps. The index covers every year from the first hours.
+2. **Balance.** Each address gets its balance, valued in euros and dollars.
+3. **History.** From a minimum value up, the history is read to date the first use, the last movement and the last spend.
+4. **Score.** Time and activity give a class, from Active to Ancient, and a score from 0 to 100 with a confidence level.
+5. **Watch.** Known wallets are checked again, and an alert is raised when a dormant one moves.
+
+Bitcoin, Ethereum, Litecoin, Solana, Polygon, TRON, BNB Chain and Dogecoin have a reader, and each network is switched on or off in Settings. Dogecoin is off at first because its source, dogechain.com, has [terms](https://dogechain.com/terms) that you have to accept. Every source has its own pace and daily quota, which you can change. Please keep them gentle: they are free services.
+
+| Part | Where |
+|---|---|
+| Web and REST API (Next.js, React) | `src/app`, `src/components` |
+| Workers (BullMQ) | `src/worker` |
+| Reading of each network | `src/server/adapters`, `src/server/chains`, `src/networks` |
+| Wallet Tracer | `src/server/tracer`, `src/worker/trace.ts` |
+| Pace, quota and pauses of the sources | `src/server/providers` |
+| Database schema (Prisma) | `prisma` |
+| Recovery Lab | `src/recovery` |
+
+Tests: `npm test` needs no network and no database. GitHub runs them on every change, together with the database tests and a real installation with Docker.
+
+## Privacy
+
+It runs on your machine and has no telemetry. Public sources do see the addresses you look up and your internet address. The Recovery Lab page makes no connections at all.
 
 ## Limits that will not be lifted
-The system does not test keys, look for weak signatures or generators in particular addresses, guess passwords, or collect leaked
-credentials. It does not say that an old wallet is vulnerable or abandoned.
+
+- It does not test keys, look for weak keys in particular addresses, guess passwords or collect leaked credentials.
+- It does not say that an old wallet is abandoned or vulnerable. Still does not mean ownerless.
+- The tracer does not say who owns an address and gives no guilt or risk score. A pattern can have an ordinary explanation.
+- Not appearing on the sanctions list clears nobody. The list is a community copy of the official one.
+
+Nothing here is legal or financial advice. Check every lead with the original source before acting on it, and follow the law of your country on personal data.
+
+## Contributing
+
+Issues and pull requests are welcome, above all new free sources for the networks that cannot be traced yet. Please run `npm run typecheck` and `npm test` first.
+
+## License
+
+[MIT](LICENSE). Data from third parties keeps its own terms: see [security intelligence](docs/intelligence.md) and [the tracer](docs/tracer.md).

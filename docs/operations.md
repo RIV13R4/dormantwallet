@@ -1,6 +1,18 @@
 # Operations
 
-For the studio server. Services, ports and the first steps are in the README. Commands run on the server, in `~/dormantwallet`, unless said otherwise.
+For a server without Docker, with the systemd services of `deploy`. They are the ones of the author's own server, so change the user, the folders and the address first. Commands run on the server, in `~/dormantwallet`, unless said otherwise.
+
+| Service | Address |
+|---|---|
+| `dormantwallet-proxy` (Caddy, HTTPS) | Port 3450 |
+| `dormantwallet-app` | 127.0.0.1:3050 |
+| `dormantwallet-worker` | No port |
+| PostgreSQL 16, its own cluster | 127.0.0.1:5434 |
+| Redis | 127.0.0.1:6390 |
+
+Settings and keys: `~/dormantwallet-data/app.env`, readable only by its owner. All variables are in `.env.example`.
+User or password: `DW_PASSWORD=... npx tsx scripts/set-user.ts <user> ADMIN|VIEWER`. It closes that user's sessions.
+Run all workers in one process, as the service does: the pace of each source is kept per process.
 
 ## Every day
 Settings, **Queues and health** (administrators only) shows the worker process, the queues, the database and the last backup.
