@@ -26,6 +26,8 @@ export type Reading = {
   transfers: Transfer[];
   /** Addresses that signed the same transactions as this one, with the number of transactions. */
   together: { address: string; txs: number }[];
+  /** Counterparties that are smart contracts, where the network says so. */
+  contracts?: string[];
   txsRead: number;
   txsTotal: number | null;
   /** Everything the source lists was read. */

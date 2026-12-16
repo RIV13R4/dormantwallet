@@ -56,7 +56,7 @@ export function draw({ root, opened, readings, known, price, minEur }: Input): {
   return { nodes: [...nodes.values()], edges: all.filter((e) => nodes.has(e.from) && nodes.has(e.to)) };
 }
 
-export type Reason = "MINED" | "KNOWN" | "SANCTIONED" | "BUSY" | "MIXED" | "NOT_OPENED" | "NOT_READ" | "NO_RECEIPTS" | "CIRCULAR";
+export type Reason = "MINED" | "KNOWN" | "CONTRACT" | "SANCTIONED" | "BUSY" | "MIXED" | "NOT_OPENED" | "NOT_READ" | "NO_RECEIPTS" | "CIRCULAR";
 export type Origin = { address: string; reason: Reason; share: number; path: string[] };
 const STOPS = ["SANCTIONED", "EXCHANGE", "MIXER", "BRIDGE"];
 
@@ -67,6 +67,7 @@ const STOPS = ["SANCTIONED", "EXCHANGE", "MIXER", "BRIDGE"];
 export function origins({ root, opened, readings, known, price }: Pick<Input, "root" | "opened" | "readings" | "known" | "price">): Origin[] {
   const found = new Map<string, Origin & { best: number }>();
   const isOpen = new Set([root, ...opened]);
+  const contracts = new Set([...readings.values()].flatMap((r) => r.contracts ?? []));
   const end = (address: string, reason: Reason, share: number, path: string[]) => {
     const key = `${address}|${reason}`, o = found.get(key);
     if (!o) found.set(key, { address, reason, share, path, best: share });
@@ -80,7 +81,7 @@ export function origins({ root, opened, readings, known, price }: Pick<Input, "r
       if (path.includes(address)) return end(address, "CIRCULAR", share, here);
       if (kind && STOPS.includes(kind)) return end(address, kind === "SANCTIONED" ? "SANCTIONED" : "KNOWN", share, here);
     }
-    if (!isOpen.has(address)) return end(address, "NOT_OPENED", share, here);
+    if (!isOpen.has(address)) return end(address, contracts.has(address) ? "CONTRACT" : "NOT_OPENED", share, here);
     const r = readings.get(address);
     if (!r) return end(address, "NOT_READ", share, here);
     if (path.length && r.busy) return end(address, "BUSY", share, here);
@@ -100,7 +101,7 @@ export function origins({ root, opened, readings, known, price }: Pick<Input, "r
       // Tiny shares are not worth walking, and a limit keeps a tangled graph from taking forever.
       if (x.from === null) end(NEW_COINS, "MINED", part, [...here, NEW_COINS]);
       else if (x.mixed) end(x.from, "MIXED", part, [...here, x.from]);
-      else if (part < 0.0005 || ++steps > 5000) end(x.from, "NOT_OPENED", part, [...here, x.from]);
+      else if (part < 0.0005 || ++steps > 5000) end(x.from, contracts.has(x.from) ? "CONTRACT" : "NOT_OPENED", part, [...here, x.from]);
       else walk(x.from, x.last, part, here);
     }
   };
@@ -118,6 +119,7 @@ export function nextSteps(r: Reading, address: string, o: { direction: "BACK" | 
     const v = o.price(t.asset, t.amount) ?? 0;
     by.set(a, x ? { v: x.v + v, n: x.n + 1, at: back ? Math.max(x.at, t.at) : Math.min(x.at, t.at) } : { v, n: 1, at: t.at });
   }
-  // A named service is an end of the trail: what it does with other people's coins says nothing about these.
-  return [...by].filter(([a]) => !STOPS.includes(o.known.get(a)?.kind ?? "")).sort((a, b) => b[1].v - a[1].v || b[1].n - a[1].n).slice(0, o.width).map(([a, x]) => ({ address: a, limit: x.at }));
+  // Services and contracts are an end of the trail: what they do with other people's coins says nothing about these.
+  const contracts = new Set(r.contracts ?? []);
+  return [...by].filter(([a]) => !contracts.has(a) && !STOPS.includes(o.known.get(a)?.kind ?? "")).sort((a, b) => b[1].v - a[1].v || b[1].n - a[1].n).slice(0, o.width).map(([a, x]) => ({ address: a, limit: x.at }));
 }

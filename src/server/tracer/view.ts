@@ -59,11 +59,13 @@ export async function viewTrace(id: string, minEur: number) {
   const info = (a: string): Known | null => known.get(a) ?? null;
   const findings: (Observation & { address: string; name: string | null })[] = [];
   // Sanctioned addresses are looked for in everything that was read, also in what the drawing leaves out.
-  const touching = new Map<string, Set<string>>();
-  for (const [a, r] of readings) for (const t of r.transfers) for (const other of [t.from, t.to]) if (other && other !== a && known.get(other)?.kind === "SANCTIONED") touching.set(other, (touching.get(other) ?? new Set()).add(a));
-  for (const a of x.everyone) if (known.get(a)?.kind === "SANCTIONED") {
-    const by = [...(touching.get(a) ?? [])];
-    findings.push({ key: "SANCTIONED", address: a, name: known.get(a)!.name, title: "On the OFAC sanctions list", text: by.length ? `It has direct transfers with ${by.length} of the opened addresses: ${by.slice(0, 3).join(", ")}${by.length > 3 ? "…" : ""}. A connection does not say who is behind those addresses.` : "This is one of the opened addresses.", txs: [] });
+  const listed = (a: string | null) => a !== null && known.get(a)?.kind === "SANCTIONED";
+  for (const a of opened) {
+    if (listed(a)) findings.push({ key: "SANCTIONED", address: a, name: info(a)!.name, title: "On the OFAC sanctions list", text: "This address is on the list published by the United States Treasury.", txs: [] });
+    const touched = pairs((readings.get(a)?.transfers ?? []).filter((t) => listed(t.from === a ? t.to : t.from)), price);
+    const others = [...new Set(touched.map((e) => (e.from === a ? e.to : e.from)))];
+    if (others.length) findings.push({ key: "SANCTIONED", address: a, name: info(a)?.name ?? null, title: `Direct transfers with ${others.length} address${others.length === 1 ? "" : "es"} on the OFAC sanctions list`, txs: [],
+      text: `${others.slice(0, 5).map((o) => (info(o)!.name.startsWith("On the OFAC") ? o : `${info(o)!.name} (${o})`)).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}. Being connected says nothing about who is behind an address.` });
   }
   for (const a of opened) { const r = readings.get(a); if (r) findings.push(...observe(a, r).map((o) => ({ ...o, address: a, name: info(a)?.name ?? null }))); }
   return {
@@ -73,6 +75,8 @@ export async function viewTrace(id: string, minEur: number) {
     nodes: nodes.map((n) => ({ ...n, known: info(n.id), wallet: wallet.has(n.id) ? { id: wallet.get(n.id)!.id.toString(), spendClass: wallet.get(n.id)!.spendClass as string } : null,
       state: !n.opened ? "CLOSED" : seenHere.get(n.id)?.data ? "READ" : seenHere.get(n.id)?.error ? "FAILED" : "READING", error: seenHere.get(n.id)?.error ?? null, busy: readings.get(n.id)?.busy ?? false })),
     edges: edges.map(edgeView(trace.network)),
+    /** The first receipts of the wallet may be missing, so the shares are only of what was read. */
+    partial: readings.has(trace.address) && !readings.get(trace.address)!.complete,
     origins: readings.has(trace.address) ? origins(input).map((o) => ({ ...o, known: info(o.address) })) : [],
     findings,
   };

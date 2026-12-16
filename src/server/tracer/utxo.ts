@@ -3,7 +3,7 @@ import { p2pkAddress } from "../domain/address";
 import type { Reading, Transfer } from "./types";
 
 const PAGE = 25;
-const MAX_PAGES = 12;
+const MAX_PAGES = 40;
 /** Largest counterparties kept of one transaction, on each side. Batch payments can have thousands. */
 const PER_TX = 60;
 

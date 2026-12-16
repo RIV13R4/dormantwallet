@@ -11,6 +11,7 @@ type Known = { name: string; kind: string; source: string } | null;
 const REASON: Record<string, [string, string]> = {
   MINED: ["Newly mined coins", "The trail ends here: these coins had no earlier owner."],
   KNOWN: ["Named service", "It came out of a service that holds coins of many people. Only that service knows whose they were."],
+  CONTRACT: ["Smart contract", "Exchanges, bridges and wallets with rules are contracts. The trail is not continued unless you open it."],
   SANCTIONED: ["On the OFAC sanctions list", "The trail is not continued past it."],
   BUSY: ["Very busy address", "Probably a service. Coins of many people mix in it, so the trail is not continued."],
   MIXED: ["CoinJoin shape", "Who paid whom cannot be known from that transaction."],
@@ -73,7 +74,8 @@ export function Tracer({ initial, canDelete }: { initial: TraceView; canDelete: 
 
   const open = (address: string) => void run(async () => { await send("POST", url, { action: "open", address }); setSelected(address); await load(); });
   const explorer = EXPLORER[view.network.key];
-  const rest = view.origins.slice(12);
+  // Dust from strangers would fill the list with lines that say nothing.
+  const main = view.origins.filter((o, i) => i < 10 && (i < 3 || o.share >= 0.001)), rest = view.origins.slice(main.length);
 
   return (
     <>
@@ -108,8 +110,9 @@ export function Tracer({ initial, canDelete }: { initial: TraceView; canDelete: 
 
       <div className="mb-4 grid items-start gap-4 xl:grid-cols-2">
         <Panel title="Where the money came from" aside="Share of what the wallet received">
+          {view.partial && <p className="mb-3 text-sm text-warn">Not all the receipts of this wallet were read, so these shares are only of what was read.</p>}
           {view.origins.length ? <>
-            <ul className="space-y-3">{view.origins.slice(0, 12).map((o) => (
+            <ul className="space-y-3">{main.map((o) => (
               <li key={`${o.address}${o.reason}`}>
                 <div className="mb-1 flex items-start justify-between gap-3"><span className="min-w-0"><Address id={o.address} known={o.known} onSelect={setSelected} /></span><span className="shrink-0 font-medium">{o.share >= 0.001 ? `${(o.share * 100).toFixed(1)}%` : "<0.1%"}</span></div>
                 <Meter value={o.share * 100} label={`Share of ${o.address}`} />

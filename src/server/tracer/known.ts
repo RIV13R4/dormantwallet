@@ -65,7 +65,7 @@ export async function knownFor(net: Net, addresses: string[]): Promise<Map<strin
   const rows = await db.knownAddress.findMany({ where: { networkId: net.id, address: { in: addresses }, name: { not: "" } } });
   const out = new Map<string, Known>();
   for (const r of rows.sort((a, b) => Number(a.source === "OFAC") - Number(b.source === "OFAC"))) {
-    const name = r.source === "OFAC" && out.has(r.address) ? `${out.get(r.address)!.name} (OFAC sanctions list)` : r.name;
+    const name = r.source === "OFAC" && out.has(r.address) ? out.get(r.address)!.name : r.name;
     out.set(r.address, { name, kind: r.kind as KnownKind, source: r.source === "OFAC" ? "OFAC sanctions list" : "Blockscout public tags" });
   }
   const labels = networkInfo(net.key)?.labels ?? {};

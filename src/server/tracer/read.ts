@@ -30,7 +30,7 @@ export function readTransfers(network: string, address: string): Promise<Reading
   switch (network) {
     case "bitcoin": return readUtxo(bitcoin, address);
     case "litecoin": return readUtxo((path) => providerClient("litecoinspace").get(`https://litecoinspace.org/api${path}`), address);
-    case "ethereum": return readEvm((q) => providerClient("eth-blockscout").get(`https://eth.blockscout.com/api${q}`), address, tokens);
+    case "ethereum": return readEvm((q) => providerClient("eth-blockscout").get(`https://eth.blockscout.com/api/v2${q}`), address, tokens);
     case "tron": return readTron((path) => providerClient("trongrid").get(`https://api.trongrid.io${path}`), address, tokens);
     case "solana": return readSolana(solana, address);
     default: throw new Error("This network cannot be traced");

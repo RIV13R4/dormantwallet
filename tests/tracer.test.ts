@@ -53,22 +53,27 @@ describe("Bitcoin and Litecoin transfers", () => {
 
 const A = `0x${"a".repeat(40)}`, B = `0x${"b".repeat(40)}`, T = `0x${"c".repeat(40)}`, SPAM = `0x${"d".repeat(40)}`;
 describe("Account networks", () => {
-  const row = (hash: string, from: string, to: string, value: string, more = {}) => ({ hash, timeStamp: "1443428683", from, to, value, isError: "0", ...more });
+  const row = (hash: string, from: string, to: string, value: string, more = {}) => ({ hash, timestamp: "2015-09-28T08:24:43.000000Z", from: { hash: from, is_contract: false }, to: { hash: to, is_contract: to === T }, value, status: "ok", ...more });
   it("keeps what moved value and counts what it leaves out", async () => {
-    const get = async <T>(q: string) => (/=txlist&/.test(q) ? { result: [row("1", B.toUpperCase().replace("0X", "0x"), A, "5"), row("2", A, B, "7", { isError: "1" }), row("3", A, B, "0")] }
-      : /internal/.test(q) ? { status: "0", message: "No internal transactions found", result: [] }
-      : { result: [row("4", A, B, "9", { contractAddress: T, logIndex: "3" }), row("5", A, B, "0", { contractAddress: T, logIndex: "1" }), row("6", B, A, "99", { contractAddress: SPAM, logIndex: "1" })] }) as T;
+    const token = (hash: string, from: string, to: string, value: string, contract: string, log_index: number) => ({ transaction_hash: hash, timestamp: "2015-09-27T00:00:00Z", from: { hash: from }, to: { hash: to }, log_index, token: { address_hash: contract }, total: { value } });
+    const get = async <X>(q: string) => ({ next_page_params: null, items: /\/transactions/.test(q) ? [row("1", B.toUpperCase().replace("0X", "0x"), A, "5"), row("2", A, B, "7", { status: "error" }), row("3", A, B, "0"), row("7", A, T, "0")]
+      : /internal/.test(q) ? [] : [token("4", A, B, "9", T, 3), token("5", A, B, "0", T, 1), token("6", B, A, "99", SPAM, 1)] }) as X;
     const r = await readEvm(get, A, new Set([T]));
     expect(r.transfers.map((t) => [t.tx, t.from, t.kind, t.asset, t.amount])).toEqual([["1", B, "NATIVE", "", "5"], ["4", A, "TOKEN", T, "9"]]);
-    expect(r).toMatchObject({ complete: true, busy: false });
+    expect(r).toMatchObject({ complete: true, busy: false, contracts: [T] });
     expect(r.notes.join(" ")).toMatch(/1 transfers of tokens outside.*1 token transfers of zero/);
-    await expect(readEvm(async <T>() => ({ status: "0", message: "Max rate", result: null }) as T, A, new Set())).rejects.toThrow("Max rate");
+    await expect(readEvm(async <X>() => ({ message: "Not found" }) as X, A, new Set())).rejects.toThrow("Not found");
   });
-  it("notices a stretch that neither end of the list covers", async () => {
-    const list = (from: number) => Array.from({ length: 200 }, (_, i) => row(`${from + i}`, B, A, "1"));
-    const get = (gap: number) => async <T>(q: string) => ({ message: "No x found", result: /=txlist&/.test(q) ? list(/sort=asc/.test(q) ? 0 : gap) : [] }) as T;
-    expect(await readEvm(get(150), A, new Set())).toMatchObject({ complete: true, busy: false, txsRead: 350 });
-    expect(await readEvm(get(900), A, new Set())).toMatchObject({ complete: false, busy: true, txsRead: 400 });
+  it("reads page by page, and notices a stretch that neither end of the list covers", async () => {
+    const serve = (total: number) => async <X>(q: string) => {
+      const u = new URL(`http://x${q}`), asc = u.searchParams.get("order") === "asc", from = Number(u.searchParams.get("at") ?? 0);
+      if (!u.pathname.endsWith("/transactions")) return { items: [], next_page_params: null } as X;
+      const items = Array.from({ length: Math.min(50, total - from) }, (_, i) => row(String(asc ? from + i : total - 1 - from - i), B, A, "1"));
+      return { items, next_page_params: from + 50 < total ? { at: from + 50, none: null } : null } as X;
+    };
+    expect(await readEvm(serve(120), A, new Set())).toMatchObject({ complete: true, busy: false, txsRead: 120 });
+    expect(await readEvm(serve(500), A, new Set())).toMatchObject({ complete: true, busy: false, txsRead: 500 });
+    expect(await readEvm(serve(900), A, new Set())).toMatchObject({ complete: false, busy: true, txsRead: 550, fromStart: true });
   });
   it("reads TRX and listed tokens on TRON", async () => {
     const me = "TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR", other = "TMmsrd6Fvd9Jd9puSVnanUt28LLzeG448T", usdt = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t";
@@ -105,6 +110,12 @@ describe("where the money came from", () => {
     ], known);
     expect(Object.fromEntries(r.map((o) => [o.address, o.reason]))).toEqual({ EX: "KNOWN", S: "SANCTIONED", BZ: "BUSY", MX: "MIXED", W: "CIRCULAR", NO: "NO_RECEIPTS" });
     expect(r.reduce((s, o) => s + o.share, 0)).toBeCloseTo(1);
+  });
+  it("ends at a contract, unless a person opened it", () => {
+    const w = read([pay("K", "W", 10, 10)], { contracts: ["K"] });
+    expect(walk([["W", w]])[0].reason).toBe("CONTRACT");
+    expect(walk([["W", w], ["K", read([pay("H", "K", 1, 1)])]])[0]).toMatchObject({ address: "H", reason: "NOT_OPENED" });
+    expect(nextSteps(w, "W", { direction: "BACK", limit: 99, width: 3, price, known: none })).toEqual([]);
   });
   it("chooses the next addresses by value, in time, and never through a service", () => {
     const r = read([pay("A", "W", 5, 5), pay("B", "W", 50, 5), pay("LATE", "W", 500, 50), pay("EX", "W", 900, 5), pay("W", "OUT", 9, 30)]);

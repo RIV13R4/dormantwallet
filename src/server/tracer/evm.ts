@@ -1,49 +1,69 @@
 import { normalizeEvm } from "../domain/address";
 import type { Reading, Transfer } from "./types";
 
-const SIZE = 200;
-type Row = { hash?: string; transactionHash?: string; timeStamp: string; from: string; to: string; value: string; isError?: string; contractAddress?: string; index?: string; logIndex?: string };
-type Answer = { status?: string; message?: string; result: Row[] | string | null };
-type List = "txlist" | "txlistinternal" | "tokentx";
+const PAGE = 50, LATEST = 8, OLDEST = 3;
+type Party = { hash: string; is_contract?: boolean; proxy_type?: string | null } | null;
+type Row = {
+  hash?: string; transaction_hash?: string; timestamp: string; from: Party; to: Party; created_contract?: Party; value?: string; status?: string; success?: boolean; index?: number; log_index?: number;
+  token?: { address_hash?: string; address?: string } | null; total?: { value?: string } | null;
+};
+type Answer = { items?: Row[]; next_page_params?: Record<string, string | number | null> | null; message?: string };
 
-/** Ethereum through the account lists of a Blockscout server: the oldest and the latest 200 of each kind. */
-export async function readEvm(get: <T>(query: string) => Promise<T>, address: string, tokens: Set<string>): Promise<Reading> {
-  const ask = async (action: List, sort: "asc" | "desc") => {
-    const r = await get<Answer>(`?module=account&action=${action}&address=${address}&sort=${sort}&page=1&offset=${SIZE}`);
-    if (Array.isArray(r.result)) return r.result;
-    if (/^no .*found/i.test(r.message ?? "")) return [];
-    throw new Error(`The explorer answered "${String(r.message).slice(0, 100)}"`);
+/** Ethereum through a Blockscout server: the latest 400 records of each kind, and the first 150 transactions when there are more. */
+export async function readEvm(get: <T>(path: string) => Promise<T>, address: string, tokens: Set<string>): Promise<Reading> {
+  const read = async (list: string, query: Record<string, string>, pages: number) => {
+    const rows: Row[] = [];
+    let next: Answer["next_page_params"] = {};
+    for (let i = 0; i < pages && next; i++) {
+      const all = Object.entries({ ...query, ...next }).filter(([, v]) => v !== null).map(([k, v]): [string, string] => [k, String(v)]);
+      const r: Answer = await get<Answer>(`/addresses/${address}/${list}${all.length ? `?${new URLSearchParams(all)}` : ""}`);
+      if (!Array.isArray(r.items)) throw new Error(`The explorer answered "${String(r.message ?? "nothing useful").slice(0, 100)}"`);
+      rows.push(...r.items);
+      next = r.next_page_params;
+    }
+    return { rows, more: !!next };
   };
   const transfers = new Map<string, Transfer>();
-  const txs = new Set<string>();
-  let complete = true, busy = false, zero = 0, unlisted = 0;
-  for (const action of ["txlist", "txlistinternal", "tokentx"] as const) {
-    const rows = await ask(action, "asc");
-    if (rows.length >= SIZE) {
-      const latest = await ask(action, "desc");
-      const id = (r: Row) => `${r.hash ?? r.transactionHash}|${r.index ?? r.logIndex ?? ""}`;
-      const seen = new Set(rows.map(id));
-      // Without any row in common there is a stretch between the two lists that was not read.
-      if (!latest.some((r) => seen.has(id(r)))) { complete = false; if (action !== "tokentx") busy = true; }
-      rows.push(...latest.filter((r) => !seen.has(id(r))));
-    }
+  const txs = new Set<string>(), contracts = new Set<string>();
+  let zero = 0, unlisted = 0;
+  const take = (rows: Row[], kind: Transfer["kind"]) => {
     for (const r of rows) {
-      const tx = (r.hash ?? r.transactionHash)!;
-      if (action === "txlist") txs.add(tx);
-      if (r.isError === "1") continue;
-      const asset = action === "tokentx" ? r.contractAddress!.toLowerCase() : "";
-      if (asset && !tokens.has(asset)) { unlisted++; continue; }
-      const from = normalizeEvm(r.from), to = normalizeEvm(r.to || r.contractAddress || "");
+      const tx = (r.hash ?? r.transaction_hash)!;
+      if (kind === "NATIVE") txs.add(tx);
+      if (r.status === "error" || r.success === false) continue;
+      const asset = kind === "TOKEN" ? (r.token?.address_hash ?? r.token?.address ?? "").toLowerCase() : "";
+      if (kind === "TOKEN" && !tokens.has(asset)) { unlisted++; continue; }
+      const amount = (kind === "TOKEN" ? r.total?.value : r.value) ?? "0";
+      const target = r.to ?? r.created_contract, from = normalizeEvm(r.from?.hash ?? ""), to = normalizeEvm(target?.hash ?? "");
       if (!from || !to || from === to) continue;
-      if (BigInt(r.value) === 0n) { if (asset) zero++; continue; }
-      const n = Number(r.logIndex ?? r.index ?? 0), kind = asset ? "TOKEN" : action === "txlist" ? "NATIVE" : "INTERNAL";
-      transfers.set([tx, kind, n, from, to, asset].join("|"), { tx, n, at: Number(r.timeStamp) * 1000, from, to, asset, amount: r.value, kind });
+      // An ordinary account can carry delegated code since 2025. It still belongs to one key.
+      for (const [a, p] of [[from, r.from], [to, target]] as const) if (p?.is_contract && p.proxy_type !== "eip7702" && a !== address) contracts.add(a);
+      if (BigInt(amount) === 0n) { if (asset) zero++; continue; }
+      const n = kind === "TOKEN" ? r.log_index ?? 0 : kind === "INTERNAL" ? r.index ?? 0 : 0;
+      transfers.set([tx, kind, n, from, to, asset].join("|"), { tx, n, at: Date.parse(r.timestamp), from, to, asset, amount, kind });
     }
+  };
+  const native = await read("transactions", {}, LATEST);
+  take(native.rows, "NATIVE");
+  let gap = false;
+  if (native.more) {
+    const seen = new Set(txs), first = await read("transactions", { sort: "block_number", order: "asc" }, OLDEST);
+    take(first.rows, "NATIVE");
+    gap = !first.rows.some((r) => seen.has(r.hash!));
   }
+  const inner = await read("internal-transactions", {}, LATEST), token = await read("token-transfers", { type: "ERC-20" }, LATEST);
+  take(inner.rows, "INTERNAL");
+  take(token.rows, "TOKEN");
   const notes: string[] = [];
-  if (!complete) notes.push(`Only the first and the latest ${SIZE} records of each kind were read. Movements in between are missing.`);
+  if (gap) notes.push(`Only the latest ${LATEST * PAGE} and the first ${OLDEST * PAGE} transactions were read. Those in between are missing.`);
+  if (inner.more) notes.push(`Only the latest ${LATEST * PAGE} transfers made by contracts were read.`);
+  if (token.more) notes.push(`Only the latest ${LATEST * PAGE} token transfers were read.`);
   if (unlisted) notes.push(`${unlisted} transfers of tokens outside the checked list were left out: anyone can send worthless tokens to any address.`);
   if (zero) notes.push(`${zero} token transfers of zero were left out. They are often used to plant a look-alike address in a history.`);
   notes.push("Coins from the genesis sale, block rewards and staking withdrawals are not in these lists.");
-  return { transfers: [...transfers.values()].sort((a, b) => b.at - a.at), together: [], txsRead: txs.size, txsTotal: complete ? txs.size : null, complete, fromStart: true, busy, notes };
+  const all = !inner.more && !token.more;
+  return {
+    transfers: [...transfers.values()].sort((a, b) => b.at - a.at), together: [], contracts: [...contracts],
+    txsRead: txs.size, txsTotal: gap ? null : txs.size, complete: !gap && all, fromStart: all, busy: gap, notes,
+  };
 }
