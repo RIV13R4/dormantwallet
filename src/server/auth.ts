@@ -4,6 +4,7 @@ import type { User } from "@prisma/client";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { db } from "./db";
+import { env } from "./env";
 
 export const COOKIE = "dw_session";
 const DAYS = 14;
@@ -15,7 +16,7 @@ export async function openSession(userId: string) {
   const expiresAt = new Date(Date.now() + DAYS * 86_400_000);
   await db.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await db.session.create({ data: { tokenHash: digest(token), userId, expiresAt } });
-  (await cookies()).set(COOKIE, token, { httpOnly: true, secure: true, sameSite: "strict", path: "/", expires: expiresAt });
+  (await cookies()).set(COOKIE, token, { httpOnly: true, secure: env().APP_ORIGIN.startsWith("https:"), sameSite: "strict", path: "/", expires: expiresAt });
 }
 
 export async function closeSession() {

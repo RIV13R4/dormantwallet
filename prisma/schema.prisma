@@ -57,6 +57,9 @@ model BlockchainNetwork {
   tokens         Token[]
   scans          ScanJob[]
   prices         TokenPrice[]
+  traces         Trace[]
+  readings       TraceReading[]
+  knownAddresses KnownAddress[]
 }
 
 /// One row per block actually read: this is the evidence of scan coverage.
@@ -446,4 +449,52 @@ model AuditLog {
   at     DateTime @default(now())
 
   @@index([at(sort: Desc)])
+}
+
+/// An investigation: one address and those opened from it.
+model Trace {
+  id        Int               @id @default(autoincrement())
+  networkId Int
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  address   String
+  title     String            @default("")
+  notes     String            @default("")
+  createdBy String
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @default(now()) @updatedAt
+  /// Addresses opened so far, in order, the first one included. May hold repeats.
+  opened    String[]
+  /// Trail being followed by the worker. Null when it is idle.
+  running   String?
+  error     String?
+
+  @@index([updatedAt(sort: Desc)])
+}
+
+/// Transfers of one address as read from a public source. Shared by all investigations. Counterparties are never added to Wallet.
+model TraceReading {
+  networkId Int
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  address   String
+  readAt    DateTime          @default(now())
+  error     String?
+  /// Reading of src/server/tracer/types.ts, with amounts as text.
+  data      Json?
+
+  @@id([networkId, address])
+}
+
+/// Public names of addresses, each with its source.
+model KnownAddress {
+  networkId Int
+  network   BlockchainNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+  address   String
+  /// OFAC or BLOCKSCOUT
+  source    String
+  name      String
+  /// SANCTIONED, EXCHANGE, MIXER, BRIDGE or NAMED
+  kind      String
+  at        DateTime          @default(now())
+
+  @@id([networkId, address, source])
 }

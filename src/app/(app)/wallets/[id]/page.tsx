@@ -14,6 +14,7 @@ import { evidenceStatus, linkable } from "@/server/intelligence/records";
 import { big } from "@/server/services/store";
 import { getWallet, walletActivity, walletBalances, walletIntelligence, walletTransactions } from "@/server/services/wallets";
 import { getSettings } from "@/server/settings";
+import { TRACEABLE } from "@/server/tracer/types";
 
 export const metadata = { title: "Wallet" };
 const TABS = [["overview", "Overview"], ["transactions", "Transactions"], ["balance", "Balance History"], ["activity", "Activity"], ["intelligence", "Historical Intelligence"], ["security", "Security Findings"]] as const;
@@ -39,7 +40,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><h1 className="font-mono text-lg font-medium break-all sm:text-xl">{w.address}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-3 text-sm"><Copy text={w.address} /><a className="text-xs text-mute hover:text-acid" href={EXPLORER[n.key]?.address + w.address} target="_blank" rel="noreferrer noopener">Public explorer ↗</a>{w.label && <span className="text-warn">{w.label}</span>}{w.kind === "CONTRACT" && <span className="text-warn">Smart contract</span>}</p></div>
-        <span className="flex flex-wrap items-center gap-2"><Link href={`/intelligence/report/${w.id}`} className="btn">Report</Link><ActionButton url={`/api/wallets/${w.id}`} done="Queued. It takes a few seconds.">Verify now</ActionButton></span>
+        <span className="flex flex-wrap items-center gap-2">{TRACEABLE.includes(n.key) && <Link href={`/tracer?network=${n.key}&address=${w.address}`} className="btn">Trace</Link>}<Link href={`/intelligence/report/${w.id}`} className="btn">Report</Link><ActionButton url={`/api/wallets/${w.id}`} done="Queued. It takes a few seconds.">Verify now</ActionButton></span>
       </div>
       {pending && <p className="panel mb-4 px-4 py-3 text-soft">{w.balanceCheckedAt ? "Its history has not been read yet." : "Its balance has not been read yet."} {Number(w.valueEur ?? 0) < s.minBalanceEur && w.balanceCheckedAt ? "It is below the minimum balance, so it is only analysed on request." : "It is in the queue."}</p>}
       {w.historyError && <p className="panel mb-4 border-[#63302b] px-4 py-3">The history could not be read ({w.historyAttempts} attempts): {w.historyError}</p>}

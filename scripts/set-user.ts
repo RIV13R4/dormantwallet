@@ -11,5 +11,6 @@ if (!username || !["ADMIN", "VIEWER"].includes(role) || password.length < 8) {
 const data = { passwordHash: await hash(password), role: role as "ADMIN" | "VIEWER" };
 const user = await db.user.upsert({ where: { username }, create: { username, ...data }, update: data });
 await db.session.deleteMany({ where: { userId: user.id } });
+if (username === "admin") await db.setting.deleteMany({ where: { key: "auth:published-password" } });
 console.log("saved:", username, role);
 await db.$disconnect();

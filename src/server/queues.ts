@@ -20,7 +20,11 @@ export const WORKER_NAMES = Object.keys(WORKERS) as WorkerName[];
 /** Checks requested from the interface. They survive a source that is resting. */
 export const verifyWallet = (id: bigint) =>
   queue("analysis").add("verify", { walletId: id.toString() }, { priority: 1, attempts: 10, backoff: { type: "fixed", delay: 20_000 } });
-export type JobData = { network?: string; walletId?: string };
+/** Work of the Wallet Tracer. It uses the analysis queue because it shares its sources. */
+export type TraceJob = { id: number; address?: string; follow?: { direction: "BACK" | "FORWARD"; hops: number; width: number } };
+export const runTrace = (trace: TraceJob) =>
+  queue("analysis").add("trace", { trace }, { priority: 1, attempts: 15, backoff: { type: "fixed", delay: 20_000 } });
+export type JobData = { network?: string; walletId?: string; trace?: TraceJob };
 
 const g = globalThis as unknown as { dwQueues?: Map<WorkerName, Queue<JobData>> };
 /** Runs of the schedule are never repeated by hand: the next one continues from the checkpoint. */

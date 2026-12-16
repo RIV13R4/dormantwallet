@@ -10,13 +10,15 @@ import { exclusive, processState, stop } from "./context";
 import { exposureStep, vulnerabilityStep } from "./intelligence";
 import { reactivationStep } from "./reactivation";
 import * as steps from "./steps";
+import { traceJob } from "./trace";
 
 const PER_NETWORK = { discovery: steps.discoveryStep, indexer: steps.indexerStep, balance: steps.balanceStep, analysis: steps.analysisStep, reactivation: reactivationStep };
 const GLOBAL = { price: () => steps.priceStep(), dormancy: () => steps.dormancyStep(), vulnerability: vulnerabilityStep, exposure: exposureStep, maintenance: () => steps.maintenanceStep() };
 const LOG_LINES = 500;
 
-async function run(name: WorkerName, data: JobData) {
+async function run(name: WorkerName, data: JobData, last: boolean) {
   if (name in GLOBAL) return exclusive(name, GLOBAL[name as keyof typeof GLOBAL]);
+  if (name === "analysis" && data.trace) return traceJob(data.trace, last);
   if (name === "analysis" && data.walletId) return steps.verifyOne(BigInt(data.walletId));
   const net = await db.blockchainNetwork.findUnique({ where: { key: data.network } });
   if (!net?.enabled || !net.implemented) return { skipped: "network is off" };
@@ -25,21 +27,22 @@ async function run(name: WorkerName, data: JobData) {
 
 async function handle(name: WorkerName, job: Job<JobData>) {
   const started = Date.now();
+  const asked = !!(job.data.walletId || job.data.trace); // by a person, not by the schedule
   const state = `dw:worker:${name}${job.data.network ? `:${job.data.network}` : ""}`;
   try {
-    const result = await run(name, job.data);
-    if (result !== "busy" && !job.data.walletId) await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
+    const result = await run(name, job.data, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+    if (result !== "busy" && !asked) await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
     return result;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    if (e instanceof ProviderUnavailable && job.data.walletId) throw e; // asked for by a person: the queue retries it
+    if (e instanceof ProviderUnavailable && asked) throw e; // the queue retries it
     if (e instanceof ProviderUnavailable) {
       // Expected with free sources. The checkpoint is safe and the next run continues.
       const result = { waiting: error.slice(0, 300) };
       await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 1, result: JSON.stringify(result) });
       return result;
     }
-    await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 0, result: JSON.stringify({ error: error.slice(0, 300) }) });
+    if (!job.data.trace) await redis().hset(state, { at: Date.now(), ms: Date.now() - started, ok: 0, result: JSON.stringify({ error: error.slice(0, 300) }) });
     log.error({ worker: name, ...job.data, error }, "run failed");
     throw e;
   }

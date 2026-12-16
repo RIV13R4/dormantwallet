@@ -1,5 +1,5 @@
 "use client";
-import { Activity, Bell, Blocks, BookLock, Database, Gauge, Hourglass, KeyRound, Landmark, LogOut, Menu, Radar, ScanLine, Settings, ShieldAlert, X } from "lucide-react";
+import { Activity, Bell, Blocks, BookLock, Database, Gauge, Hourglass, KeyRound, Landmark, LogOut, Menu, Radar, ScanLine, Settings, ShieldAlert, Waypoints, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { send } from "./actions";
 
 const ITEMS = [
   ["/", "Overview", Gauge], ["/radar", "Wallet Radar", Radar], ["/wallets", "Wallet Database", Database], ["/deep-dormant", "Deep Dormant", Hourglass], ["/ancient", "Ancient Wallets", Landmark], ["/explorer", "Blockchain Explorer", Blocks],
-  ["/intelligence", "Wallet Intelligence", Activity], ["/vulnerabilities", "Vulnerability Intelligence", ShieldAlert], ["/exposure", "Exposure Intelligence", BookLock], ["/recovery", "Recovery Lab", KeyRound],
+  ["/tracer", "Wallet Tracer", Waypoints], ["/intelligence", "Wallet Intelligence", Activity], ["/vulnerabilities", "Vulnerability Intelligence", ShieldAlert], ["/exposure", "Exposure Intelligence", BookLock], ["/recovery", "Recovery Lab", KeyRound],
   ["/alerts", "Reactivation Alerts", Bell], ["/scans", "Scan Operations", ScanLine], ["/settings", "Settings", Settings],
 ] as const;
 

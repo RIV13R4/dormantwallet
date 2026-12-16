@@ -140,4 +140,10 @@ export class ProviderClient implements HttpClient {
 }
 
 const registry = new Set<ProviderClient>();
+const shared = new Map<string, ProviderClient>();
+/** The client of a source in this process. Always shared: a second one would keep its own pace and ask twice as fast. */
+export function providerClient(key: string): ProviderClient {
+  if (!shared.has(key)) shared.set(key, new ProviderClient(key));
+  return shared.get(key)!;
+}
 export const flushProviders = () => Promise.all([...registry].map((p) => p.flush().catch((e) => log.error({ err: e }, "usage flush failed"))));

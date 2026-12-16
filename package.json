@@ -1,9 +1,9 @@
 {
   "name": "dormantwallet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "DORMANTWALLET - private multi-chain blockchain intelligence platform",
+  "description": "DormantWallet - dormant wallet analyzer and wallet tracer for public blockchains",
   "scripts": {
     "dev": "next dev -p 3050",
     "build": "prisma generate && tsx scripts/build-recovery.ts && next build",

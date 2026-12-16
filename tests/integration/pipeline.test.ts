@@ -12,6 +12,8 @@ const { analyseWallet, saveBalances } = await import("@/server/services/verify")
 const { alertPage, alertQuery, databaseDetail, dashboard } = await import("@/server/services/overview");
 const { listWallets, walletQuery } = await import("@/server/services/wallets");
 const { NETWORKS } = await import("@/networks");
+const { traceJob } = await import("@/worker/trace");
+const { traceRows, viewAddress, viewTrace } = await import("@/server/tracer/view");
 
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 let net: Awaited<ReturnType<typeof db.blockchainNetwork.create>>;
@@ -334,5 +336,54 @@ describe("administration", () => {
     expect(d.maxConnections).toBeGreaterThan(0);
     expect(set).toHaveBeenCalledTimes(2);
     vi.restoreAllMocks();
+  });
+});
+
+describe("wallet tracer", () => {
+  const pays = (tx: string, from: string | null, to: string, coins: bigint, d: string) => ({ tx, n: 0, at: day(d).getTime(), from, to, asset: "", amount: (coins * E8).toString(), kind: "NATIVE" as const });
+  const shared = pays("t1", "F", "W", 3n, "2015-01-02");
+  const chain: Record<string, ReturnType<typeof pays>[]> = { W: [shared, pays("t2", "G", "W", 1n, "2015-01-03"), pays("t3", "W", "X", 2n, "2020-01-01")], F: [shared, pays("t0", null, "F", 3n, "2014-01-01")], G: [pays("t9", "Z", "G", 1n, "2014-06-01")] };
+  let asked: string[] = [], down = "";
+  const read = async (_: string, a: string) => {
+    if (a === down) throw new ProviderUnavailable("resting");
+    asked.push(a);
+    if (!chain[a]) throw new Error("boom");
+    return { transfers: chain[a], together: [], txsRead: chain[a].length, txsTotal: chain[a].length, complete: true, fromStart: true, busy: false, notes: [] };
+  };
+  const start = async () => {
+    asked = []; down = "";
+    // The copy of the list is recent, so the test does not go out to the network.
+    await db.setting.create({ data: { key: "tracer:ofac:bitcoin", value: { at: new Date().toISOString(), count: 1 } } });
+    await db.knownAddress.create({ data: { networkId: net.id, address: "X", source: "OFAC", name: "On the OFAC sanctions list", kind: "SANCTIONED" } });
+    return (await db.trace.create({ data: { networkId: net.id, address: "W", createdBy: "admin", opened: ["W"], running: "Waiting" } })).id;
+  };
+  const back = (id: number, hops: number) => ({ id, follow: { direction: "BACK" as const, hops, width: 3 } });
+
+  it("follows the money back, continues after a pause and adds nothing to the wallet database", async () => {
+    const id = await start();
+    down = "G";
+    await expect(traceJob(back(id, 1), false, read)).rejects.toThrow("resting");
+    expect((await db.trace.findUniqueOrThrow({ where: { id } })).running).toMatch(/Waiting for a free source/);
+    down = "";
+    await traceJob(back(id, 1), false, read);
+    expect(asked).toEqual(["W", "F", "G"]);
+    const v = (await viewTrace(String(id), 0))!;
+    expect(v).toMatchObject({ running: null, error: null, opened: 3 });
+    expect(v.origins.map((o) => [o.address, o.reason, o.share])).toEqual([["new-coins", "MINED", 0.75], ["Z", "NOT_OPENED", 0.25]]);
+    expect(v.findings.map((f) => f.key)).toEqual(expect.arrayContaining(["SANCTIONED", "MINED", "WOKE"]));
+    expect((await traceRows(String(id)))!.rows).toHaveLength(5);
+    expect(await viewAddress(String(id), "W")).toMatchObject({ received: { total: 2, eur: 160000 }, sent: { total: 1 } });
+    // Not opened: only what the others say about it.
+    expect(await viewAddress(String(id), "X")).toMatchObject({ about: null, received: { total: 1 }, known: { kind: "SANCTIONED" } });
+    expect(await db.wallet.count()).toBe(0);
+  });
+  it("says what failed, and does not stay running when a source never comes back", async () => {
+    const id = await start();
+    await traceJob({ id, address: "NOWHERE" }, false, read);
+    expect((await db.traceReading.findFirstOrThrow({ where: { address: "NOWHERE" } })).error).toBe("boom");
+    down = "W";
+    await expect(traceJob(back(id, 1), true, read)).rejects.toThrow();
+    expect(await db.trace.findUniqueOrThrow({ where: { id } })).toMatchObject({ running: null, error: "Stopped: resting" });
+    expect(await traceJob(back(id + 99, 1), false, read)).toEqual({ skipped: "deleted" });
   });
 });

@@ -1,4 +1,4 @@
-import { ProviderClient, ProviderUnavailable, type HttpClient } from "../providers/client";
+import { providerClient, ProviderUnavailable, type HttpClient } from "../providers/client";
 import { log } from "../log";
 import { normalizeEvm } from "../domain/address";
 import type { NetworkInfo } from "../../networks/types";
@@ -48,7 +48,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A node of a chain, with the pace of its entry in src/networks. */
 export const evmNode = (info: NetworkInfo, key: string, url: string, options: NodeOptions = {}): Node =>
-  [new ProviderClient(key), url, { paceMs: info.sources.find((s) => s.key === key)!.minIntervalMs, ...options }];
+  [providerClient(key), url, { paceMs: info.sources.find((s) => s.key === key)!.minIntervalMs, ...options }];
 
 /** The same node, kept for when the others are paused or refuse. */
 export const backup = ([client, url, options]: Node): Node => [client, url, { ...options, tier: 1 }];
